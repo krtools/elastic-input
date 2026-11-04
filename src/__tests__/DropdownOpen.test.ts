@@ -12,6 +12,7 @@ import { DropdownOpenContext, DropdownOpenProp } from '../types';
 function makeContext(overrides: Partial<DropdownOpenContext> = {}): DropdownOpenContext {
   return {
     trigger: 'input',
+    source: 'typing',
     context: { type: 'FIELD_NAME', partial: 'sta', fieldName: undefined },
     tokens: [],
     suggestions: [],

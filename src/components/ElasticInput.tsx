@@ -8,7 +8,7 @@ import { getClauseSpanBetween, getActiveClauseRangeAtOffset } from '../parser/fi
 import { AutocompleteEngine, SuggestOptions } from '../autocomplete/AutocompleteEngine';
 import { Suggestion, isInertSuggestion, isAcceptableSuggestion, hasPendingSuggestion, completionTaskKey, hasSyncSuggestionSource } from '../autocomplete/suggestionTypes';
 import { Validator, ValidationError, deduplicateErrors, isQueryValid, normalizeExternalErrors, errorsEqual } from '../validation/Validator';
-import { ElasticInputProps, ElasticInputAPI, ColorConfig, StyleConfig, FieldConfig, FieldType, DropdownOpenProp, DropdownOpenPreset, DropdownOpenContext, InputStatus, InputUpdate, SlotContent, BarAction } from '../types';
+import { ElasticInputProps, ElasticInputAPI, ColorConfig, StyleConfig, FieldConfig, FieldType, DropdownOpenProp, DropdownOpenPreset, DropdownOpenContext, DropdownSource, InputStatus, InputUpdate, SlotContent, BarAction } from '../types';
 import { cx } from '../utils/cx';
 import { arrayShallowEqual } from '../utils/arrayShallowEqual';
 import { buildHighlightedHTML, clearCaretMarks } from './HighlightedContent';
@@ -25,6 +25,7 @@ import { parseDate } from '../utils/dateUtils';
 import { getCaretCharOffset, setCaretCharOffset, getSelectionCharRange, setSelectionCharRange, offsetAtPoint } from '../utils/cursorUtils';
 import { getWordSpanBetween } from '../utils/wordRange';
 import { startRangeDrag } from '../utils/rangeDrag';
+import { wantsHighlight } from '../utils/autoSelect';
 import { getCaretRect, getDropdownPosition, capDropdownHeight, adjustFlippedPosition, insertTextAtCursor, insertLineBreakAtCursor, scrollEditorToCaret, DropdownPosition } from '../utils/domUtils';
 import { getPlainText, WRAP_PAIRS, wrapSelection, normalizeTypographicChars, getTokenIndexRange, toSingleLine, atTermBoundary, isOnOperatorToken } from '../utils/textUtils';
 import { getSmartSelectRange } from '../utils/smartSelect';
@@ -449,6 +450,11 @@ export function ElasticInput(props: ElasticInputProps) {
   const manualActivationContextRef = React.useRef<string | null>(null);
   // Tracks what caused the current dropdown evaluation (for callback context)
   const dropdownTriggerRef = React.useRef<DropdownOpenContext['trigger']>('input');
+  const dropdownSourceRef = React.useRef<DropdownSource>('typing');
+  const setDropdownTrigger = (trigger: DropdownOpenContext['trigger'], source: DropdownSource) => {
+    dropdownTriggerRef.current = trigger;
+    dropdownSourceRef.current = source;
+  };
   // Expand/shrink selection state: the cached hierarchy and current level index
   const expandSelRef = React.useRef<{ ranges: SelectionRange[]; level: number } | null>(null);
   // Clause navigation state: current stop index (-1 = not active)
@@ -835,17 +841,20 @@ export function ElasticInput(props: ElasticInputProps) {
       setSuggestions([]);
     };
     let mode: DropdownOpenPreset | null = dropdownMode;
+    // The context an open callback and the auto-select rule are given
+    const openCtx = (context: DropdownOpenContext['context'], suggestions: DropdownOpenContext['suggestions']): DropdownOpenContext => ({
+      trigger: dropdownTriggerRef.current,
+      source: dropdownSourceRef.current,
+      context,
+      tokens: toks,
+      suggestions,
+      isOpen: stateRef.current.showDropdown || stateRef.current.showDatePicker,
+      value: currentValueRef.current,
+      selectionStart: offset,
+      selectionEnd: selEnd ?? offset,
+    });
     if (dropdownOpenIsCallback) {
-      const decision = dropdownOpen({
-        trigger: dropdownTriggerRef.current,
-        context: result.context,
-        tokens: toks,
-        suggestions: result.suggestions,
-        isOpen: stateRef.current.showDropdown || stateRef.current.showDatePicker,
-        value: currentValueRef.current,
-        selectionStart: offset,
-        selectionEnd: selEnd ?? offset,
-      });
+      const decision = dropdownOpen(openCtx(result.context, result.suggestions));
       if (decision === false) {
         close();
         return;
@@ -1049,7 +1058,7 @@ export function ElasticInput(props: ElasticInputProps) {
         setSuggestions(newSuggestions);
         if (!dropdownAlignToInput) setShowDropdown(false);
         setShowDatePicker(false);
-        setSelectedSuggestionIndex((result.context.partial || autoSelect) ? 0 : -1);
+        setSelectedSuggestionIndex(wantsHighlight(autoSelect, openCtx(result.context, newSuggestions)) ? 0 : -1);
         setAutocompleteContext(contextType);
         showDropdownAtPosition(newSuggestions.length * 32, 300);
       } else {
@@ -1101,12 +1110,12 @@ export function ElasticInput(props: ElasticInputProps) {
               mapped = [...mapped, ...fieldSuggs].slice(0, effectiveMaxSuggestions);
             }
             setSuggestions(mapped);
-            setSelectedSuggestionIndex((partial || autoSelect) ? 0 : -1);
+            setSelectedSuggestionIndex(wantsHighlight(autoSelect, openCtx(result.context, mapped)) ? 0 : -1);
             showDropdownAtPosition(mapped.length * 32, 300);
           } else {
             // No async results — try renderNoResults (only with a non-empty partial),
             // then fall back to the sync hint, then hide.
-            const syncResult = engineRef.current.getSuggestions(stateRef.current.tokens, stateRef.current.cursorOffset);
+            const syncResult = engineRef.current.getSuggestions(stateRef.current.tokens, stateRef.current.cursorOffset, options);
             if (partial && tryShowNoResults(syncResult.context)) {
               // Custom no-results message shown
             } else {
@@ -1116,7 +1125,7 @@ export function ElasticInput(props: ElasticInputProps) {
               );
               if (hintSuggestions.length > 0) {
                 setSuggestions(hintSuggestions);
-                setSelectedSuggestionIndex((syncResult.context.partial || autoSelect) ? 0 : -1);
+                setSelectedSuggestionIndex(wantsHighlight(autoSelect, openCtx(syncResult.context, hintSuggestions)) ? 0 : -1);
                 showDropdownAtPosition(hintSuggestions.length * 32, 300);
               } else if (!tryShowNoResults(syncResult.context)) {
                 setShowDropdown(false);
@@ -1177,8 +1186,8 @@ export function ElasticInput(props: ElasticInputProps) {
 
   // Explicit request for suggestions (Ctrl+Space, api.openDropdown): passes
   // the 'input'-mode gate and activates 'manual' mode for the current context.
-  const requestSuggestions = React.useCallback((toks: Token[], offset: number, selEnd?: number) => {
-    dropdownTriggerRef.current = 'ctrlSpace';
+  const requestSuggestions = React.useCallback((toks: Token[], offset: number, selEnd?: number, source: DropdownSource = 'ctrlSpace') => {
+    setDropdownTrigger('ctrlSpace', source);
     // Recorded in every mode: a callback may hand an evaluation to 'manual'
     manualActivationContextRef.current = engineRef.current.getSuggestions(toks, offset).context.type;
     updateSuggestionsFromTokens(toks, offset, selEnd);
@@ -1190,7 +1199,7 @@ export function ElasticInput(props: ElasticInputProps) {
     if (!sheetOpen) {
       const s = stateRef.current;
       if (!s.showDatePicker && !(s.showDropdown && s.suggestions.length > 0) && editorRef.current) {
-        requestSuggestions(s.tokens, getCaretCharOffset(editorRef.current));
+        requestSuggestions(s.tokens, getCaretCharOffset(editorRef.current), undefined, 'bar');
       }
     }
     setSheetOpen(!sheetOpen);
@@ -1209,7 +1218,7 @@ export function ElasticInput(props: ElasticInputProps) {
 
   // Navigation trigger wrapper: respects onNavigation and navigationDelay settings.
   // Typing-triggered updates (via processInput/updateSuggestionsRef) bypass this entirely.
-  const triggerSuggestionsFromNavigation = React.useCallback((toks: Token[], offset: number, selEnd?: number, options?: SuggestOptions) => {
+  const triggerSuggestionsFromNavigation = React.useCallback((toks: Token[], offset: number, selEnd?: number, options?: SuggestOptions & { source?: DropdownSource }) => {
     if (navDelayTimerRef.current) { clearTimeout(navDelayTimerRef.current); navDelayTimerRef.current = null; }
     if (!triggerOnNavigation) {
       // Navigation won't open the dropdown, but should close it if open
@@ -1218,7 +1227,7 @@ export function ElasticInput(props: ElasticInputProps) {
       }
       return;
     }
-    dropdownTriggerRef.current = 'navigation';
+    setDropdownTrigger('navigation', options?.source ?? 'click');
     if (navigationDelay > 0) {
       navDelayTimerRef.current = setTimeout(() => {
         navDelayTimerRef.current = null;
@@ -1311,7 +1320,7 @@ export function ElasticInput(props: ElasticInputProps) {
     const post = /^[^\s)]/.test(after) ? ' ' : '';
     const caret = before.length + pre.length + 1;
     applyNewValue(before + pre + ch + post + after, caret, (toks) => {
-      requestSuggestions(toks, caret);
+      requestSuggestions(toks, caret, undefined, 'bar');
       setSheetOpen(true);
       setMenuOpen(false);
     });
@@ -1350,7 +1359,7 @@ export function ElasticInput(props: ElasticInputProps) {
       // A changed value means the handler already edited the input — the
       // default insert's offsets no longer apply, so that counts as handled.
       if (result === false || currentValueRef.current !== query) {
-        if (isCompleteTerm) dropdownTriggerRef.current = 'navigation';
+        if (isCompleteTerm) setDropdownTrigger('navigation', 'accept');
         // The rest of the accept runs against whatever the handler left
         const id = requestAnimationFrame(() => {
           rafIdsRef.current.delete(id);
@@ -1374,7 +1383,7 @@ export function ElasticInput(props: ElasticInputProps) {
     // 'input'-mode gating prevents the dropdown from re-opening after acceptance.
     // For field names, keep the trigger as 'input' so value suggestions appear.
     if (isCompleteTerm) {
-      dropdownTriggerRef.current = 'navigation';
+      setDropdownTrigger('navigation', 'accept');
     }
 
     const before = currentValueRef.current.slice(0, replaceStart);
@@ -1472,7 +1481,7 @@ export function ElasticInput(props: ElasticInputProps) {
         const s = stateRef.current;
         const partial = s.cursorContext?.partial ?? '';
         if (s.showDropdown || partial.length > 0) {
-          dropdownTriggerRef.current = s.showDropdown ? 'ctrlSpace' : 'input';
+          setDropdownTrigger(s.showDropdown ? 'ctrlSpace' : 'input', 'fieldsLoaded');
           updateSuggestionsRef.current(s.tokens, getCaretCharOffset(editor));
         }
       }
@@ -1559,7 +1568,7 @@ export function ElasticInput(props: ElasticInputProps) {
           const { start, end } = getSelectionCharRange(editor);
           setCursorOffset(start);
           setSelectionEnd(end);
-          requestSuggestions(stateRef.current.tokens, start, end);
+          requestSuggestions(stateRef.current.tokens, start, end, 'api');
         },
         closeDropdown,
         acceptSuggestion: () => {
@@ -1685,6 +1694,7 @@ export function ElasticInput(props: ElasticInputProps) {
       if (s.cursorContext) {
         const decision = dropdownOpen({
           trigger: 'modeChange',
+          source: 'modeChange',
           context: s.cursorContext,
           tokens: s.tokens,
           suggestions: s.suggestions,
@@ -1936,7 +1946,7 @@ export function ElasticInput(props: ElasticInputProps) {
       typingGroupTimerRef.current = null;
     }, 300);
 
-    dropdownTriggerRef.current = 'input';
+    setDropdownTrigger('input', 'typing');
 
     processInput(text, true);
 
@@ -2252,7 +2262,7 @@ export function ElasticInput(props: ElasticInputProps) {
       currentValueRef.current = newText;
       expandSelRef.current = null;
       if (navDelayTimerRef.current) { clearTimeout(navDelayTimerRef.current); navDelayTimerRef.current = null; }
-      dropdownTriggerRef.current = 'input';
+      setDropdownTrigger('input', 'typing');
       undoStackRef.current.push({ value: newText, cursorPos });
       processInput(newText, true);
       if (editorRef.current) scrollEditorToCaret(editorRef.current);
@@ -2284,7 +2294,7 @@ export function ElasticInput(props: ElasticInputProps) {
       currentValueRef.current = newText;
       expandSelRef.current = null;
       if (navDelayTimerRef.current) { clearTimeout(navDelayTimerRef.current); navDelayTimerRef.current = null; }
-      dropdownTriggerRef.current = 'input';
+      setDropdownTrigger('input', 'typing');
       undoStackRef.current.push({ value: newText, cursorPos: newCursor });
       // Move caret in old DOM so processInput reads the correct offset
       setCaretCharOffset(editorRef.current, newCursor);
@@ -2486,7 +2496,7 @@ export function ElasticInput(props: ElasticInputProps) {
       const selRange = getSelectionCharRange(editorRef.current);
       setCursorOffset(selRange.start);
       setSelectionEnd(selRange.end);
-      triggerSuggestionsFromNavigation(stateRef.current.tokens, selRange.start, selRange.end);
+      triggerSuggestionsFromNavigation(stateRef.current.tokens, selRange.start, selRange.end, { source: 'arrowKeys' });
     }
   }, [triggerSuggestionsFromNavigation]);
 
@@ -2525,7 +2535,7 @@ export function ElasticInput(props: ElasticInputProps) {
       // Restore cursorOffset from DOM — blur teardown sets it to -1
       setCursorOffset(offset);
       setSelectionEnd(offset);
-      triggerSuggestionsFromNavigation(toks, offset);
+      triggerSuggestionsFromNavigation(toks, offset, undefined, { source: 'focus' });
     });
     rafIdsRef.current.add(id);
   }, [isInternalNode, triggerSuggestionsFromNavigation, onFocusProp, selectAllOnTabFocus, closeDropdown]);
@@ -2584,7 +2594,7 @@ export function ElasticInput(props: ElasticInputProps) {
         return;
       }
     }
-    triggerSuggestionsFromNavigation(stateRef.current.tokens, selRange.start, selRange.end);
+    triggerSuggestionsFromNavigation(stateRef.current.tokens, selRange.start, selRange.end, { source: 'click' });
   }, [triggerSuggestionsFromNavigation, closeDropdown]);
 
   // Double-click selects a word and triple-click a clause (§5.3, §5.3.1). The
@@ -2717,7 +2727,7 @@ export function ElasticInput(props: ElasticInputProps) {
 
   const handleDateSelect = React.useCallback((dateStr: string) => {
     // Mark as navigation so 'input'-mode gating prevents date picker from re-opening
-    dropdownTriggerRef.current = 'navigation';
+    setDropdownTrigger('navigation', 'accept');
     const s = stateRef.current;
     // Use the replacement range captured when the date picker was opened,
     // so we always replace the right token regardless of where the cursor

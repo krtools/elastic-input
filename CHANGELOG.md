@@ -6,6 +6,8 @@
 
 - **`FieldValue` nodes record where their value is** — `valueStart` and `valueEnd` give the value text's own offsets (inside quotes, before any `~` or `^` modifier), the way range bounds already do.
 - **`getSuggestions` can ignore the partial** — `{ ignorePartial: true }` offers everything for the caret's token while keeping it as the replacement range, for a caller that has the token selected.
+- **`dropdown.autoSelect` presets and callback** — Besides the booleans, `'input'` pre-highlights only when typing caused the update, `'never'` leaves it to the arrow keys, and a callback decides per update from the same context `open` gets.
+- **`source` on the dropdown open context** — Says what exactly caused an update (typing, a click, the arrow keys, focus, an accept, Ctrl+Space, the API, the bar, loaded fields, a mode change), finer than `trigger`.
 
 ### Fixes
 

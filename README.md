@@ -119,7 +119,7 @@ Implicit AND is supported — `status:active level:ERROR` is equivalent to `stat
 | `classNames` | `ClassNamesConfig` | — | Custom CSS classes for sub-elements (editor, dropdown, tokens, etc.) |
 | `style` | `CSSProperties` | — | Inline styles for the outer container |
 | `inputRef` | `(api) => void` | — | Receive an imperative API handle |
-| `dropdown` † | `DropdownConfig` | `{}` | Dropdown behavior and rendering (open, triggers, renderers) — † applies to function values inside it, e.g. `open` |
+| `dropdown` † | `DropdownConfig` | `{}` | Dropdown behavior and rendering (open, autoSelect, triggers, renderers) — † applies to function values inside it, e.g. `open` |
 | `features` | `FeaturesConfig` | `{}` | Feature toggles (multiline, smartSelectAll, expandSelection, wildcardWrap, savedSearches, historySearch, clauseNavigation, selectAllOnTabFocus, datePickerWheelNavigation) |
 | `onKeyDown` | `(e) => void` | — | Called before internal keyboard handling |
 | `onFocus` | `() => void` | — | Called when focus enters the component from outside (moves between editor and slots don't re-fire) |

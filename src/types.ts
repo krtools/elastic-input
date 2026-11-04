@@ -262,9 +262,22 @@ export interface StyleConfig {
  * how suggestion items are rendered. All properties are optional with sensible defaults.
  */
 /** Context passed to a `dropdown.open` callback. */
+/**
+ * What exactly caused a dropdown update, finer than `trigger`: `typing` (keys, paste),
+ * `ctrlSpace`, `api` (`api.openDropdown()`), `bar` (the bar's button or menu), `click`,
+ * `arrowKeys` (caret movement), `focus`, `accept` (a suggestion or date was taken),
+ * `valueNavigation` (Tab between values, §14), `fieldsLoaded` (async fields arrived),
+ * `modeChange` (`dropdown.open` changed).
+ */
+export type DropdownSource =
+  | 'typing' | 'ctrlSpace' | 'api' | 'bar' | 'click' | 'arrowKeys' | 'focus'
+  | 'accept' | 'valueNavigation' | 'fieldsLoaded' | 'modeChange';
+
 export interface DropdownOpenContext {
-  /** What caused this evaluation. `'ctrlSpace'` also covers `api.openDropdown()`. */
+  /** What caused this evaluation. `'ctrlSpace'` also covers `api.openDropdown()` and the bar. */
   trigger:'input' | 'navigation' | 'ctrlSpace' | 'modeChange';
+  /** What exactly caused it; see `DropdownSource`. */
+  source: DropdownSource;
   /** Current cursor context from the parser. */
   context: CursorContext;
   /** The query's tokens, as the engine saw them (for token-based helpers such as `isOnOperatorToken`). */
@@ -298,6 +311,19 @@ export type DropdownOpenPreset = 'always' | 'never' | 'manual' | 'input';
 export type DropdownOpenProp =
   | DropdownOpenPreset
   | ((ctx: DropdownOpenContext) => boolean | null | DropdownOpenPreset);
+
+/**
+ * When the first suggestion is pre-highlighted, so Enter and Tab take it:
+ * - `'partial'` (alias `false`, the default) — once a partial has been typed
+ * - `'always'` (alias `true`) — whenever the list opens or refreshes, empty partial included
+ * - `'input'` — only when typing opened or refreshed the list, whatever the partial;
+ *   never on a click, caret move, focus or Ctrl+Space
+ * - `'never'` — only the arrow keys highlight
+ * A callback decides per update from the same context `open` gets. A value-navigation
+ * landing (§14) never pre-highlights, whatever this says.
+ */
+export type AutoSelectPreset = 'partial' | 'always' | 'input' | 'never';
+export type AutoSelectProp = boolean | AutoSelectPreset | ((ctx: DropdownOpenContext) => boolean);
 
 export interface DropdownConfig {
   /** Controls when the dropdown appears. Accepts a preset string or a callback.
@@ -371,10 +397,9 @@ export interface DropdownConfig {
   /** Custom renderer for a header above the suggestion list. Return a React element,
    *  or null/undefined for no header. */
   renderHeader?: (context: CursorContext) => React.ReactNode | null | undefined;
-  /** Automatically select the first suggestion when the dropdown opens, even with an
-   *  empty partial. When false, the first item is only pre-selected after the user
-   *  starts typing a partial match. @default false */
-  autoSelect?: boolean;
+  /** When the first suggestion is pre-highlighted: a preset or a callback, see
+   *  `AutoSelectProp`. `true` is `'always'`, `false` is `'partial'`. @default 'partial' */
+  autoSelect?: AutoSelectProp;
   /** Home/End navigate to the first/last dropdown item while the dropdown is open and
    *  an item is selected; with no item selected the keys move the text caret.
    *  - `true` — always jump within the dropdown

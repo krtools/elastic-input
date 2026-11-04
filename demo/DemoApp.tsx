@@ -465,10 +465,11 @@ export function DemoApp() {
   const [savedSearchesEnabled, setSavedSearchesEnabled] = React.useState(true);
   const [historySearchEnabled, setHistorySearchEnabled] = React.useState(true);
   const [clauseNavigation, setClauseNavigation] = React.useState(true);
+  const [valueNav, setValueNav] = React.useState<'off' | 'value' | 'whole' | 'terms'>('value');
   const [selectAllOnTabFocus, setSelectAllOnTabFocus] = React.useState(false);
 
   // Selection options
-  const [autoSelect, setAutoSelect] = React.useState(false);
+  const [autoSelect, setAutoSelect] = React.useState<'partial' | 'always' | 'input' | 'never'>('partial');
   const [homeEndMode, setHomeEndMode] = React.useState<'off' | 'always' | 'once'>('off');
   const homeEndKeys = homeEndMode === 'always' ? true : homeEndMode === 'once' ? 'once' as const : false;
 
@@ -757,6 +758,7 @@ export function DemoApp() {
                     savedSearches: savedSearchesEnabled,
                     historySearch: historySearchEnabled,
                     clauseNavigation,
+                    valueNavigation: valueNav === 'off' ? false : { select: valueNav === 'whole' ? 'whole' : 'value', contiguousTerms: valueNav === 'terms' },
                     selectAllOnTabFocus,
                     formatQuery: true,
                   }}
@@ -1048,7 +1050,18 @@ export function DemoApp() {
                 theme={theme}
               />
               <OptionToggle label="No results message" checked={showNoResults} onChange={setShowNoResults} theme={theme} />
-              <OptionToggle label="Auto-select first" checked={autoSelect} onChange={setAutoSelect} theme={theme} />
+              <OptionSelect
+                label="Auto-select first"
+                value={autoSelect}
+                options={[
+                  { value: 'partial' as const, label: 'Once a partial is typed' },
+                  { value: 'always' as const, label: 'Always' },
+                  { value: 'input' as const, label: 'Only when typing' },
+                  { value: 'never' as const, label: 'Never' },
+                ]}
+                onChange={setAutoSelect}
+                theme={theme}
+              />
               <OptionSelect
                 label="Home/End keys"
                 value={homeEndMode}
@@ -1096,6 +1109,18 @@ export function DemoApp() {
               <OptionToggle label="#saved-search syntax" checked={savedSearchesEnabled} onChange={setSavedSearchesEnabled} theme={theme} />
               <OptionToggle label="!history syntax" checked={historySearchEnabled} onChange={setHistorySearchEnabled} theme={theme} />
               <OptionToggle label="Clause nav (Ctrl+Alt+Arrow)" checked={clauseNavigation} onChange={setClauseNavigation} theme={theme} />
+              <OptionSelect
+                label="Tab between values"
+                value={valueNav}
+                options={[
+                  { value: 'off' as const, label: 'Off' },
+                  { value: 'value' as const, label: 'Values' },
+                  { value: 'whole' as const, label: 'Whole values (quotes, parens, ~ ^)' },
+                  { value: 'terms' as const, label: 'Values, contiguous terms as one' },
+                ]}
+                onChange={setValueNav}
+                theme={theme}
+              />
               <OptionToggle label="Select all on tab focus" checked={selectAllOnTabFocus} onChange={setSelectAllOnTabFocus} theme={theme} />
             </OptionGroup>
 

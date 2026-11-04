@@ -15,6 +15,10 @@
 
 - **Value errors underline the value itself** — Custom-validator and type errors on a quoted or boosted value used to be placed by the value's length from the clause end, so `price:"abc"^2` underlined the wrong characters.
 
+### Demo
+
+- **Tab between values and auto-select presets** — The Features group gains a Tab-between-values select (off, values, whole values, contiguous terms as one), and the auto-select toggle becomes a select of the presets.
+
 ## 0.27.0 — 2026-11-03
 
 ### Features

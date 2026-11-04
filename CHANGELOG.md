@@ -5,6 +5,7 @@
 ### Features
 
 - **`FieldValue` nodes record where their value is** — `valueStart` and `valueEnd` give the value text's own offsets (inside quotes, before any `~` or `^` modifier), the way range bounds already do.
+- **`getSuggestions` can ignore the partial** — `{ ignorePartial: true }` offers everything for the caret's token while keeping it as the replacement range, for a caller that has the token selected.
 
 ### Fixes
 

@@ -22,6 +22,12 @@ export interface AutocompleteOptions {
   hasHistoryProvider?: boolean;
 }
 
+/** Options for `getSuggestions`. */
+export interface SuggestOptions {
+  /** Treat the partial as empty while keeping the token as the replacement range (a selected value that is about to be replaced). */
+  ignorePartial?: boolean;
+}
+
 /** Picks and orders the fields to offer for a typed partial. See `DropdownConfig.filterFields`. */
 export type FilterFieldsFn = (fields: FieldConfig[], partial: string) => FieldConfig[];
 
@@ -111,8 +117,12 @@ export class AutocompleteEngine {
     this.filterFields = fn;
   }
 
-  getSuggestions(tokens: Token[], cursorOffset: number): AutocompleteResult {
+  getSuggestions(tokens: Token[], cursorOffset: number, options?: SuggestOptions): AutocompleteResult {
     let context = Parser.getCursorContext(tokens, cursorOffset);
+    // The token is selected and about to be replaced: offer everything for its
+    // position, not only what matches its text. The replacement range is
+    // still the token.
+    if (options?.ignorePartial && context.token) context = { ...context, partial: '' };
     const range = getReplacementRange(context.token, cursorOffset, tokens);
 
     // When defaultField is set, remap bare terms to field-value context

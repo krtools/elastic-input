@@ -5,7 +5,7 @@ import { Token, TokenType } from '../lexer/tokens';
 import { Parser, CursorContext } from '../parser/Parser';
 import { ASTNode, ErrorNode } from '../parser/ast';
 import { getClauseSpanBetween, getActiveClauseRangeAtOffset } from '../parser/findClauseAtOffset';
-import { AutocompleteEngine } from '../autocomplete/AutocompleteEngine';
+import { AutocompleteEngine, SuggestOptions } from '../autocomplete/AutocompleteEngine';
 import { Suggestion, isInertSuggestion, isAcceptableSuggestion, hasPendingSuggestion, completionTaskKey, hasSyncSuggestionSource } from '../autocomplete/suggestionTypes';
 import { Validator, ValidationError, deduplicateErrors, isQueryValid, normalizeExternalErrors, errorsEqual } from '../validation/Validator';
 import { ElasticInputProps, ElasticInputAPI, ColorConfig, StyleConfig, FieldConfig, FieldType, DropdownOpenProp, DropdownOpenPreset, DropdownOpenContext, InputStatus, InputUpdate, SlotContent, BarAction } from '../types';
@@ -810,7 +810,7 @@ export function ElasticInput(props: ElasticInputProps) {
     return true;
   }, [renderNoResults, showDropdownAtPosition]);
 
-  const updateSuggestionsFromTokens = React.useCallback((toks: Token[], offset: number, selEnd?: number) => {
+  const updateSuggestionsFromTokens = React.useCallback((toks: Token[], offset: number, selEnd?: number, options?: SuggestOptions) => {
     // Plain mode has no tokens — they would read as an empty query and offer
     // every field at any caret position.
     if (isPlainLength(currentValueRef.current)) {
@@ -820,7 +820,7 @@ export function ElasticInput(props: ElasticInputProps) {
       setSuggestions([]);
       return;
     }
-    const result = engineRef.current.getSuggestions(toks, offset);
+    const result = engineRef.current.getSuggestions(toks, offset, options);
     if (!showOperators) {
       result.suggestions = result.suggestions.filter(s => s.type !== 'operator');
     }
@@ -1209,7 +1209,7 @@ export function ElasticInput(props: ElasticInputProps) {
 
   // Navigation trigger wrapper: respects onNavigation and navigationDelay settings.
   // Typing-triggered updates (via processInput/updateSuggestionsRef) bypass this entirely.
-  const triggerSuggestionsFromNavigation = React.useCallback((toks: Token[], offset: number, selEnd?: number) => {
+  const triggerSuggestionsFromNavigation = React.useCallback((toks: Token[], offset: number, selEnd?: number, options?: SuggestOptions) => {
     if (navDelayTimerRef.current) { clearTimeout(navDelayTimerRef.current); navDelayTimerRef.current = null; }
     if (!triggerOnNavigation) {
       // Navigation won't open the dropdown, but should close it if open
@@ -1222,10 +1222,10 @@ export function ElasticInput(props: ElasticInputProps) {
     if (navigationDelay > 0) {
       navDelayTimerRef.current = setTimeout(() => {
         navDelayTimerRef.current = null;
-        updateSuggestionsFromTokens(toks, offset, selEnd);
+        updateSuggestionsFromTokens(toks, offset, selEnd, options);
       }, navigationDelay);
     } else {
-      updateSuggestionsFromTokens(toks, offset, selEnd);
+      updateSuggestionsFromTokens(toks, offset, selEnd, options);
     }
   }, [triggerOnNavigation, navigationDelay, updateSuggestionsFromTokens, closeDropdown]);
 

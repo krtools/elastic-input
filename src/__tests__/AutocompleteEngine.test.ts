@@ -998,3 +998,35 @@ describe('defaultFilterFields', () => {
     expect(defaultFilterFields(FIELDS2, '')).toHaveLength(3);
   });
 });
+
+describe('ignorePartial', () => {
+  const suggest = (input: string, offset: number, options?: { ignorePartial?: boolean }) => {
+    const engine = new AutocompleteEngine(FIELDS, SAVED_SEARCHES, HISTORY, 10, { showSavedSearchHint: true, showHistoryHint: true });
+    return engine.getSuggestions(new Lexer(input, ALL_FEATURES).tokenize(), offset, options);
+  };
+
+  it('offers every value for the token and keeps the token as the replacement range', () => {
+    const filtered = suggest('is_vip:true', 7);
+    expect(filtered.suggestions.map(s => s.text)).toEqual(['true']);
+    const all = suggest('is_vip:true', 7, { ignorePartial: true });
+    expect(all.suggestions.map(s => s.text)).toEqual(['true', 'false']);
+    expect(all.context.partial).toBe('');
+    expect(all.context.token?.value).toBe('true');
+    expect(all.suggestions.map(s => [s.replaceStart, s.replaceEnd])).toEqual([[7, 11], [7, 11]]);
+    expect(all.suggestions.map(s => s.matchPartial)).toEqual(['', '']);
+  });
+
+  it('offers every field for a bare word', () => {
+    expect(suggest('stat', 2).suggestions.map(s => s.text)).toEqual(['status:']);
+    const all = suggest('stat', 2, { ignorePartial: true });
+    const fields = all.suggestions.filter(s => s.text.endsWith(':'));
+    expect(fields).toHaveLength(FIELDS.length);
+    expect(fields.every(s => s.replaceStart === 0 && s.replaceEnd === 4)).toBe(true);
+  });
+
+  it('changes nothing where there is no token', () => {
+    const a = suggest('is_vip:', 7);
+    const b = suggest('is_vip:', 7, { ignorePartial: true });
+    expect(b).toEqual(a);
+  });
+});

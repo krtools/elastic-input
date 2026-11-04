@@ -430,6 +430,15 @@ export interface DropdownConfig {
 /**
  * Feature toggles for optional editing behaviors. All default to false except `multiline`.
  */
+/** Options for `features.valueNavigation` (§14). */
+export interface ValueNavigationOptions {
+  /** `'value'` (default) lands on the value text alone — inside quotes, parens or brackets, before
+   *  `~`/`^` modifiers; `'whole'` on everything that applies to it, a range as one stop. */
+  select?: 'value' | 'whole';
+  /** Adjacent bare terms (`standalone value`) count as one value. @default false */
+  contiguousTerms?: boolean;
+}
+
 export interface FeaturesConfig {
   /** Shift+Enter inserts line breaks. `false` keeps the input single-line: newlines — typed,
    *  pasted, set programmatically, or present when the flag is turned off — become spaces. @default true */
@@ -451,6 +460,11 @@ export interface FeaturesConfig {
   /** Enable Ctrl+Alt+Left/Right to navigate between clauses (field:value, groups, NOT expressions).
    *  The selection jumps to the next/previous clause, entering multi-clause groups and NOT wrappers. @default false */
   clauseNavigation?: boolean;
+  /** Tab/Shift+Tab select the next/previous value — field values, bare terms, the contents of
+   *  `field:(…)`, range bounds — and leave the input at either end. A landing opens the field's
+   *  full list with nothing highlighted; a highlighted suggestion is accepted before any move, and
+   *  `onTab` takes over entirely when given. `true` or a `ValueNavigationOptions`. @default false */
+  valueNavigation?: boolean | ValueNavigationOptions;
   /** Select the entire query when the input gains focus via keyboard (Tab/Shift+Tab),
    *  matching native input behavior. Mouse/touch focus, `api.focus()`, and the window
    *  regaining focus place or restore the caret normally. @default false */

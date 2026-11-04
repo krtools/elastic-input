@@ -1652,7 +1652,7 @@ The *filter* the caret is in is marked so a user can see which filter the value 
 | `savedSearches` | `boolean` | `!!savedSearches` | Enable `#name` saved-search syntax and autocomplete; when false `#` is a regular character. Defaults to `true` when a `savedSearches` prop is provided. |
 | `historySearch` | `boolean` | `!!searchHistory` | Enable `!query` history-search syntax and autocomplete; when false `!` is a regular character. Defaults to `true` when a `searchHistory` prop is provided. |
 | `selectAllOnTabFocus` | `boolean` | `false` | Keyboard focus (Tab) selects the whole query; mouse focus places the caret; see §7.15 |
-| `datePickerWheelNavigation` | `boolean` | `false` | Mouse wheel over the date picker steps its view (month/year/decade per tick); see §14 |
+| `datePickerWheelNavigation` | `boolean` | `false` | Mouse wheel over the date picker steps its view (month/year/decade per tick); see §15 |
 
 #### Prop Identity Stability
 
@@ -2004,7 +2004,60 @@ The active stop index resets to -1 on any typing input, so the next Ctrl+Alt+Arr
 
 ---
 
-## 14. Standalone Calendar Component
+## 14. Value Navigation (Tab)
+
+When `features.valueNavigation` is enabled, **Tab** selects the next value and **Shift+Tab** the previous one. At either end the key is left to the browser, which moves focus out of the input, so there is no keyboard trap. `true`, or a `ValueNavigationOptions` object with `select` and `contiguousTerms`. Phones have no Tab key.
+
+### 14.1 Value Stops
+
+`collectValueStops(ast, text, options)` lists the query's values in document order. A stop is a value, not a clause, and each carries `kind`, `field`, `inner` (the value text) and `outer` (everything that applies to it); `select` picks which of the two a landing selects:
+
+| Node | `select: 'value'` (default) | `select: 'whole'` |
+|------|------------------------------|-------------------|
+| `f:v`, `f:>=v`, `f:"a b"~2` | the value text: inside the quotes, before `~`/`^` | with the quotes and modifiers: `"a b"~2` |
+| `f:(a b)^2` | `a b` (one stop, not walked into) | `(a b)^2` |
+| bare term, `"q"^3`, `>5` | the term: inside quotes, before modifiers | with them |
+| `[1 TO 10]`, `{1 TO 10}` | two stops, `1` and `10` (inside their quotes) | one stop, `[1 TO 10]` |
+| `#saved`, `!history` | `saved`, `history` | with the sigil |
+| `/re/` | `re` | `/re/` |
+| `f:` with nothing typed | a zero-width stop after the colon (or operator) | same |
+| `(…)`, `NOT …`, `-…` | walked into; not stops themselves | |
+| error nodes | skipped | |
+
+`contiguousTerms` merges runs of bare terms with only whitespace between them into one `terms` stop, quotes and modifiers included: `standalone value` is one value, `x AND y` stays two.
+
+- **Tests:** `valueNavigation.test.ts` → "collectValueStops" suite (7): "lists values, bare terms and group contents in document order", "'value' lands inside quotes, parens and brackets and before modifiers", "'whole' takes everything that applies to the value, and a range as one stop", "walks into groups and negation, which are not stops themselves", "gives an unfilled filter a zero-width stop after the colon", "skips error nodes and yields nothing for an empty query", "contiguousTerms merges bare terms separated by whitespace only"
+
+### 14.2 Movement
+
+`findValueStop(stops, selStart, selEnd, direction)` needs no stop index — the selection says where you are:
+
+- **Tab** takes the first stop ending after the selection end; **Shift+Tab** the last stop starting before the selection start. An exactly selected stop is skipped, so the key moves on from it.
+- A caret inside a value selects that value first, in either direction; the next press moves on.
+- A selection holding whole stops (select all, a drag) goes to its first stop on Tab and its last on Shift+Tab — without this, `selectAllOnTabFocus` would tab straight back out.
+- Nothing that way → `null`: the key is not prevented and focus leaves in the Shift key's direction.
+
+- **Tests:** `valueNavigation.test.ts` → "findValueStop" suite (6): "Shift+Tab from the end walks back through the values, then has nowhere to go", "Tab from the start walks forward, then has nowhere to go", "a caret inside a value selects that value first, in either direction", "a selection holding stops goes to its first or last one", "lands on a zero-width stop and moves on from it", "returns null without stops"
+
+### 14.3 Landing
+
+The stop is selected, scrolled into view, and suggestions are requested as a navigation with `ignorePartial` (§3.4) and `source: 'valueNavigation'` (§7.12):
+
+- A one-token stop opens the field's **full list** — what the caret right after `field:` would get — with **nothing pre-highlighted**, whatever `dropdown.autoSelect` says (§7.10). Tab therefore keeps moving; once the user types or presses Down there is a highlight, and Tab accepts it as always, so the visible state and the key agree.
+- A multi-token stop (group contents, a `'whole'` value with its modifiers) opens nothing: no one context (§5.5).
+- Whether the list opens at all follows `dropdown.onNavigation` and `dropdown.open` as for any navigation; an `open` callback can single the landing out by `source`.
+- Typing replaces the selected value; Enter, a click or the arrows then Tab take a row and replace it.
+
+### 14.4 Precedence
+
+With the dropdown open, Tab accepts a highlighted suggestion first (§7.10). `onTab` takes over entirely when given. The guard that holds Tab while a completion may still arrive still runs before navigation; Shift+Tab is never held. Plain mode and an unparseable query have no stops, so Tab leaves the input as before. Clause navigation (§13) is unaffected.
+
+- **Tests:** `ValueNavigation.browser.test.tsx` → "Shift+Tab walks back through the values, then leaves the input backwards", "Tab walks forward through the values, then leaves the input forwards", "a landing opens the field's full list with nothing highlighted; arrows then Tab take a row", "typing after a landing replaces the value", "'whole' selects quotes and modifiers, and a multi-token stop opens no list", "contiguousTerms lands on a run of bare terms as one value", "a whole-query selection goes to the first value on Tab", "onTab takes precedence", "is off by default: Tab leaves the input"; `autoSelect.test.ts` → "a value-navigation landing never pre-highlights, whatever the setting"
+
+---
+
+## 15. Standalone Calendar Component
+
 
 `Calendar` (exported) is the pure date grid used inside ElasticInput's date picker: fully controlled (`mode`, `start`, `end`, `onChange` with Date objects), no mode toggle, no presets, no query-syntax serialization, no chrome — put it in your own popover/panel. `children` render below the grid (preset buttons, clear actions). In range mode the in-progress first click renders internally and only completed selections fire `onChange` (sorted ascending); `end` is ignored in single mode. The view auto-navigates when the controlled selection changes.
 

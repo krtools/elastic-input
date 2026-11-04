@@ -26,6 +26,7 @@ import { getCaretCharOffset, setCaretCharOffset, getSelectionCharRange, setSelec
 import { getWordSpanBetween } from '../utils/wordRange';
 import { startRangeDrag } from '../utils/rangeDrag';
 import { wantsHighlight } from '../utils/autoSelect';
+import { collectValueStops, findValueStop } from '../utils/valueNavigation';
 import { getCaretRect, getDropdownPosition, capDropdownHeight, adjustFlippedPosition, insertTextAtCursor, insertLineBreakAtCursor, scrollEditorToCaret, DropdownPosition } from '../utils/domUtils';
 import { getPlainText, WRAP_PAIRS, wrapSelection, normalizeTypographicChars, getTokenIndexRange, toSingleLine, atTermBoundary, isOnOperatorToken } from '../utils/textUtils';
 import { getSmartSelectRange } from '../utils/smartSelect';
@@ -321,6 +322,9 @@ export function ElasticInput(props: ElasticInputProps) {
   const expandSelection = featuresConfig?.expandSelection ?? false;
   const wildcardWrap = featuresConfig?.wildcardWrap ?? false;
   const clauseNavigation = featuresConfig?.clauseNavigation ?? false;
+  const valueNavigation = featuresConfig?.valueNavigation ?? false;
+  const valueNavSelect = typeof valueNavigation === 'object' ? valueNavigation.select ?? 'value' : 'value';
+  const valueNavContiguous = typeof valueNavigation === 'object' ? (valueNavigation.contiguousTerms ?? false) : false;
   const selectAllOnTabFocus = featuresConfig?.selectAllOnTabFocus ?? false;
   const datePickerWheelNavigation = featuresConfig?.datePickerWheelNavigation ?? false;
   const formatQueryConfig = featuresConfig?.formatQuery;
@@ -2445,11 +2449,34 @@ export function ElasticInput(props: ElasticInputProps) {
     // (auto-selecting the partial match) and the next Tab accepts it — the
     // same behavior as if the data had already been loaded. Tab from an
     // empty/whitespace position is never blocked (no keyboard trap), and
-    // Shift+Tab always moves focus.
+    // Shift+Tab is never held.
     if (e.key === 'Tab' && !e.shiftKey) {
       const partial = s.cursorContext?.partial ?? '';
       if (partial.length > 0 && (s.fieldsLoading || asyncActiveRef.current)) {
         e.preventDefault();
+        return;
+      }
+    }
+
+    // Tab / Shift+Tab between values (§14): a highlighted suggestion was taken
+    // above and onTab took over entirely; with nothing that way, the browser
+    // moves focus out.
+    if (e.key === 'Tab' && valueNavigation && !e.altKey && !e.ctrlKey && !e.metaKey && editorRef.current) {
+      const editor = editorRef.current;
+      const stops = collectValueStops(s.ast, currentValueRef.current, { select: valueNavSelect, contiguousTerms: valueNavContiguous });
+      const sel = getSelectionCharRange(editor);
+      const stop = findValueStop(stops, sel.start, sel.end, e.shiftKey ? 'backward' : 'forward');
+      if (stop) {
+        e.preventDefault();
+        setSelectionCharRange(editor, stop.start, stop.end);
+        setCursorOffset(stop.start);
+        setSelectionEnd(stop.end);
+        scrollEditorToCaret(editor);
+        // One token: its field's whole list, nothing pre-highlighted (wantsHighlight).
+        // Several: no one context, so no list (§5.5).
+        const [si, ei] = getTokenIndexRange(s.tokens, stop.start, stop.end);
+        if (si !== ei) closeDropdown();
+        else triggerSuggestionsFromNavigation(s.tokens, stop.start, stop.end, { ignorePartial: true, source: 'valueNavigation' });
         return;
       }
     }
@@ -2482,7 +2509,7 @@ export function ElasticInput(props: ElasticInputProps) {
       if (onSearch) onSearch(currentValueRef.current, s.ast, e);
       return;
     }
-  }, [onSearch, closeDropdown, acceptSuggestion, applyNewValue, restoreUndoEntry, isPlainLength, applyPlainValue, multiline, requestSuggestions, updateSuggestionsFromTokens, onKeyDownProp, onTabProp, smartSelectAll, expandSelection, clauseNavigation, homeEndKeys, getDropdownPageSize, enableFormatQuery, renderHighlight, defaultFieldName, formatQueryOptions, lexerOptions, onChange, onValidationChange, parseDateProp, processInput, validatorRef, wildcardWrap, trailingSpaceOnAccept]);
+  }, [onSearch, closeDropdown, acceptSuggestion, applyNewValue, restoreUndoEntry, isPlainLength, applyPlainValue, multiline, requestSuggestions, updateSuggestionsFromTokens, onKeyDownProp, onTabProp, smartSelectAll, expandSelection, clauseNavigation, valueNavigation, valueNavSelect, valueNavContiguous, triggerSuggestionsFromNavigation, homeEndKeys, getDropdownPageSize, enableFormatQuery, renderHighlight, defaultFieldName, formatQueryOptions, lexerOptions, onChange, onValidationChange, parseDateProp, processInput, validatorRef, wildcardWrap, trailingSpaceOnAccept]);
 
   const handleKeyUp = React.useCallback((e: React.KeyboardEvent) => {
     // If the keydown was consumed by dropdown navigation, don't treat keyup as a text cursor move

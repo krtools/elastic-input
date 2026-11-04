@@ -62,6 +62,7 @@ export type {
   DropdownOpenContext,
   DropdownOpenProp,
   DropdownOpenPreset,
+  ValueNavigationOptions,
   DropdownSource,
   AutoSelectPreset,
   AutoSelectProp,

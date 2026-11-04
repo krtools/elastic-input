@@ -120,7 +120,7 @@ Implicit AND is supported — `status:active level:ERROR` is equivalent to `stat
 | `style` | `CSSProperties` | — | Inline styles for the outer container |
 | `inputRef` | `(api) => void` | — | Receive an imperative API handle |
 | `dropdown` † | `DropdownConfig` | `{}` | Dropdown behavior and rendering (open, autoSelect, triggers, renderers) — † applies to function values inside it, e.g. `open` |
-| `features` | `FeaturesConfig` | `{}` | Feature toggles (multiline, smartSelectAll, expandSelection, wildcardWrap, savedSearches, historySearch, clauseNavigation, selectAllOnTabFocus, datePickerWheelNavigation) |
+| `features` | `FeaturesConfig` | `{}` | Feature toggles (multiline, smartSelectAll, expandSelection, wildcardWrap, savedSearches, historySearch, clauseNavigation, valueNavigation, selectAllOnTabFocus, datePickerWheelNavigation) |
 | `onKeyDown` | `(e) => void` | — | Called before internal keyboard handling |
 | `onFocus` | `() => void` | — | Called when focus enters the component from outside (moves between editor and slots don't re-fire) |
 | `onBlur` | `() => void` | — | Called when focus leaves the component entirely |
@@ -515,6 +515,7 @@ Provide dynamic suggestions for field values. Called for all non-boolean field v
 | Key | Context | Behavior |
 |-----|---------|----------|
 | Tab | Dropdown open | Accept suggestion; append space if completing a value/search/history at end of input |
+| Tab / Shift+Tab | `features.valueNavigation` | Select the next / previous value and show its field's choices; leave the input at either end |
 | Enter | Dropdown open (field value) | Accept value and submit search |
 | Enter | Dropdown open (other) | Accept suggestion without submitting |
 | Enter | No dropdown | Submit search |

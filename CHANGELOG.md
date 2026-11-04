@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **`FieldValue` nodes record where their value is** — `valueStart` and `valueEnd` give the value text's own offsets (inside quotes, before any `~` or `^` modifier), the way range bounds already do.
+
+### Fixes
+
+- **Value errors underline the value itself** — Custom-validator and type errors on a quoted or boosted value used to be placed by the value's length from the clause end, so `price:"abc"^2` underlined the wrong characters.
+
 ## 0.27.0 — 2026-11-03
 
 ### Features

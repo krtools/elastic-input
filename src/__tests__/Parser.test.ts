@@ -1080,3 +1080,40 @@ describe('Parser', () => {
     });
   });
 });
+
+describe('FieldValue value offsets', () => {
+  const fv = (input: string) => parse(input) as FieldValueNode;
+
+  it('cover the value token', () => {
+    const n = fv('status:active');
+    expect([n.valueStart, n.valueEnd, n.end]).toEqual([7, 13, 13]);
+  });
+
+  it('sit inside the quotes and before a modifier', () => {
+    const n = fv('name:"jon smith"~2');
+    expect([n.valueStart, n.valueEnd, n.end]).toEqual([6, 15, 18]);
+    expect('name:"jon smith"~2'.slice(n.valueStart, n.valueEnd)).toBe(n.value);
+  });
+
+  it('run to the end of an unclosed quote', () => {
+    const n = fv('name:"abc');
+    expect([n.valueStart, n.valueEnd]).toEqual([6, 9]);
+  });
+
+  it('follow a comparison operator and stop before a boost', () => {
+    const n = fv('price:>=30^2');
+    expect([n.valueStart, n.valueEnd, n.end]).toEqual([8, 10, 12]);
+  });
+
+  it('cover a wildcard value', () => {
+    const n = fv('name:jo*');
+    expect([n.valueStart, n.valueEnd]).toEqual([5, 8]);
+  });
+
+  it('are an empty span after the colon when nothing is typed', () => {
+    const n = fv('status:');
+    expect([n.valueStart, n.valueEnd]).toEqual([7, 7]);
+    const m = fv('price:>=');
+    expect([m.valueStart, m.valueEnd]).toEqual([8, 8]);
+  });
+});

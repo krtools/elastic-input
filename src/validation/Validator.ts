@@ -310,11 +310,10 @@ export class Validator {
             operator: node.operator !== ':' ? node.operator : undefined,
           }));
           if (result) {
-            const valueStart = node.end - node.value.length;
             errors.push({
               message: result.message,
-              start: valueStart,
-              end: node.end,
+              start: node.valueStart,
+              end: node.valueEnd,
               field: node.field,
               severity: result.severity,
               type: 'CUSTOM',
@@ -323,15 +322,13 @@ export class Validator {
         }
 
         if (error) {
-          // Position error on the value portion
-          const valueStart = node.end - node.value.length;
           // Comparison operator on wrong type is SYNTAX_ERROR; type mismatch is INVALID_VALUE
           const errorType = (node.operator !== ':' && field.type !== 'number' && field.type !== 'date')
             ? 'SYNTAX_ERROR' as const : 'INVALID_VALUE' as const;
           errors.push({
             message: error,
-            start: valueStart,
-            end: node.end,
+            start: node.valueStart,
+            end: node.valueEnd,
             field: node.field,
             type: errorType,
           });

@@ -216,3 +216,21 @@ describe('external errors (api.setValidationErrors)', () => {
     expect(out.map(e => [e.start, e.end])).toEqual([[0, 10], [8, 8], [10, 10]]);
   });
 });
+
+describe('error positions on quoted and modified values', () => {
+  it('custom validator error sits inside the quotes', () => {
+    const errors = validate('rating:"7"');
+    expect(errors).toHaveLength(1);
+    expect([errors[0].start, errors[0].end]).toEqual([8, 9]);
+  });
+
+  it('custom validator error stops before a boost', () => {
+    const errors = validate('rating:7^2');
+    expect(errors.map(e => [e.start, e.end])).toContainEqual([7, 8]);
+  });
+
+  it('invalid value error covers the value, not its quotes or boost', () => {
+    const errors = validate('price:"abc"^2');
+    expect(errors.map(e => [e.type, e.start, e.end])).toContainEqual(['INVALID_VALUE', 7, 10]);
+  });
+});

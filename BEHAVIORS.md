@@ -172,6 +172,10 @@ The parser builds an AST from tokens using recursive descent with precedence: **
 | `Range` | `[abc TO def]`, `{10 TO 100}` |
 | `Error` | unexpected tokens |
 
+Every node carries `start`/`end` for its whole text. `FieldValue` nodes also carry `valueStart`/`valueEnd`: the value text itself, inside the quotes of a quoted value and before any `~`/`^` modifier, so `text.slice(valueStart, valueEnd) === value`. For `field:` with nothing typed the two are equal (the offset after the colon or comparison operator). Range bounds keep their own `lowerStart`/`upperStart` offsets, which include the quotes (§9.16).
+
+- **Tests:** `Parser.test.ts` → "FieldValue value offsets" suite: "cover the value token", "sit inside the quotes and before a modifier", "run to the end of an unclosed quote", "follow a comparison operator and stop before a boost", "cover a wildcard value", "are an empty span after the colon when nothing is typed"
+
 ### 2.2 Implicit AND
 
 Adjacent terms without an explicit operator are treated as implicit AND.
@@ -1290,7 +1294,9 @@ Errors are placed precisely on the relevant part of the input:
 | Custom validator | Value | `10` in `rating:10` |
 | Invalid comparison | Value | `active` in `status:>active` |
 
-- **Tests:** `ValidationSquiggles.test.ts` → "unknown field error covers the field name", "invalid number error covers the value", "invalid boolean error covers the value", "invalid IP error covers the value", "custom validator error covers the value", "multiple errors have correct non-overlapping positions", "comparison op on non-numeric/date field produces error on value"
+Value errors use the node's `valueStart`/`valueEnd` (§2.1), so quotes and modifiers are left out: `abc` in `price:"abc"^2`.
+
+- **Tests:** `ValidationSquiggles.test.ts` → "unknown field error covers the field name", "invalid number error covers the value", "invalid boolean error covers the value", "invalid IP error covers the value", "custom validator error covers the value", "multiple errors have correct non-overlapping positions", "comparison op on non-numeric/date field produces error on value", "custom validator error sits inside the quotes", "custom validator error stops before a boost", "invalid value error covers the value, not its quotes or boost"
 
 ### 9.6 Field Validation
 

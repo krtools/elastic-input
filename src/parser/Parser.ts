@@ -565,12 +565,15 @@ export class Parser {
           const isQuoted = val.type === TokenType.QUOTED_VALUE;
           if (isQuoted) this.checkUnclosedQuote(val);
           const rawValue = isQuoted ? this.stripQuotes(val) : val.value;
+          const valueStart = val.start + (isQuoted ? 1 : 0);
           return this.applyModifiers({
             type: 'FieldValue',
             field: field.value,
             operator,
             value: rawValue,
             quoted: isQuoted,
+            valueStart,
+            valueEnd: valueStart + rawValue.length,
             start: field.start,
             end: val.end,
           });
@@ -582,6 +585,8 @@ export class Parser {
           operator,
           value: '',
           quoted: false,
+          valueStart: compOp ? compOp.end : colon.end,
+          valueEnd: compOp ? compOp.end : colon.end,
           start: field.start,
           end: compOp ? compOp.end : colon.end,
         };

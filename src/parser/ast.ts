@@ -17,6 +17,10 @@ export interface FieldValueNode {
   operator: string; // ':', '>', '<', '>=', '<='
   value: string;
   quoted: boolean;
+  /** Offset of the value text itself: inside the quotes of a quoted value (unlike range bounds, whose offsets include their quotes), before any modifier. */
+  valueStart: number;
+  /** End of the value text (exclusive). `valueStart === valueEnd` for `field:` with nothing typed. */
+  valueEnd: number;
   boost?: number;
   fuzzy?: number;
   proximity?: number;

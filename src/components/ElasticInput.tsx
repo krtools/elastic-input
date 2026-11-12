@@ -28,7 +28,7 @@ import { startRangeDrag } from '../utils/rangeDrag';
 import { wantsHighlight } from '../utils/autoSelect';
 import { collectValueStops, findValueStop } from '../utils/valueNavigation';
 import { getCaretRect, getDropdownPosition, capDropdownHeight, adjustFlippedPosition, insertTextAtCursor, insertLineBreakAtCursor, scrollEditorToCaret, DropdownPosition } from '../utils/domUtils';
-import { getPlainText, WRAP_PAIRS, wrapSelection, normalizeTypographicChars, getTokenIndexRange, toSingleLine, atTermBoundary, isOnOperatorToken } from '../utils/textUtils';
+import { getPlainText, rendersAs, WRAP_PAIRS, wrapSelection, normalizeTypographicChars, getTokenIndexRange, toSingleLine, atTermBoundary, isOnOperatorToken } from '../utils/textUtils';
 import { getSmartSelectRange } from '../utils/smartSelect';
 import { getExpansionRanges, SelectionRange } from '../utils/expandSelection';
 import { formatQuery } from '../utils/formatQuery';
@@ -544,6 +544,17 @@ export function ElasticInput(props: ElasticInputProps) {
   };
 
   // --- Helpers ---
+
+  // True while the focused editor holds text the input handler has not
+  // processed: a character the browser just inserted (React 16–17 flush
+  // pending effects before dispatching its `input` event) or an open IME
+  // composition. An effect that rewrites the editor from stored state would
+  // erase that text, and the pending input re-processes everything anyway.
+  const hasUnprocessedInput = React.useCallback((): boolean => {
+    const editor = editorRef.current;
+    return !!editor && document.activeElement === editor
+      && !rendersAs(getPlainText(editor), currentValueRef.current);
+  }, []);
 
   // True when a DOM node belongs to this component: the container (editor and
   // slot content) or one of the body portals (dropdown, date picker). Used to
@@ -1470,7 +1481,7 @@ export function ElasticInput(props: ElasticInputProps) {
       engineRef.current.updateSearchHistory(searchHistory);
     }
     // Re-validate current input with new fields (e.g. after async fields load)
-    if (currentValueRef.current) {
+    if (currentValueRef.current && !hasUnprocessedInput()) {
       processInput(currentValueRef.current, false);
     }
     // Async fields just arrived and the engine now has them: release any
@@ -1647,13 +1658,13 @@ export function ElasticInput(props: ElasticInputProps) {
   React.useEffect(() => {
     const current = currentValueRef.current;
     const next = lineNormalize(current);
-    if (next === current) return;
+    if (next === current || hasUnprocessedInput()) return;
     const editor = editorRef.current;
     const caret = editor && document.activeElement === editor ? getCaretCharOffset(editor) : next.length;
     currentValueRef.current = next;
     recordUndoEntry(next, caret);
     processInput(next, false);
-  }, [lineNormalize, processInput, recordUndoEntry]);
+  }, [lineNormalize, processInput, recordUndoEntry, hasUnprocessedInput]);
 
   // Props that change validation without changing the text: re-validate the
   // current value in place (no undo entry, no onChange), publishing only when
@@ -1667,7 +1678,7 @@ export function ElasticInput(props: ElasticInputProps) {
     if (prev.validateValue === validateValue && prev.parseDateProp === parseDateProp
       && prev.defaultFieldName === defaultFieldName && prev.plainModeLength === plainModeLength) return;
     const text = currentValueRef.current;
-    if (!text) return;
+    if (!text || hasUnprocessedInput()) return;
     const wasPlain = prev.plainModeLength != null && text.length >= prev.plainModeLength;
     if (wasPlain !== isPlainLength(text)) {
       processInput(text, false);
@@ -1679,7 +1690,7 @@ export function ElasticInput(props: ElasticInputProps) {
     stateRef.current.validationErrors = errors;
     setValidationErrors(errors);
     if (onValidationChange) onValidationChange(errors);
-  }, [validateValue, parseDateProp, defaultFieldName, plainModeLength, isPlainLength, processInput, analyzeText, onValidationChange]);
+  }, [validateValue, parseDateProp, defaultFieldName, plainModeLength, isPlainLength, processInput, analyzeText, onValidationChange, hasUnprocessedInput]);
 
   // Cleanup debounce timer and abort in-flight fetches
   React.useEffect(() => {
@@ -1875,12 +1886,13 @@ export function ElasticInput(props: ElasticInputProps) {
     const key = highlightKey(findMatchingParen(currentTokens, effectiveCursor), getActiveClauseRangeAtOffset(ast, effectiveCursor));
     if (key === highlightKeyRef.current && !optionsChanged) return;
 
+    if (hasUnprocessedInput()) return; // those tokens are older than the editor's text
     const savedOffset = domFocused ? getCaretCharOffset(editor) : -1;
     editor.innerHTML = renderHighlight(currentTokens, ast, effectiveCursor);
     if (domFocused && savedOffset >= 0) {
       setCaretCharOffset(editor, savedOffset);
     }
-  }, [cursorOffset, selectionEnd, isFocused, renderHighlight, classNames?.activeClause]);
+  }, [cursorOffset, selectionEnd, isFocused, renderHighlight, classNames?.activeClause, hasUnprocessedInput]);
 
   // collapseOnBlur: swap <br> ↔ space when collapsed state changes
   const isCollapsed = collapseOnBlur && !isFocused;

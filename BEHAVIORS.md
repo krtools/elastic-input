@@ -1258,6 +1258,14 @@ The sync is a layout effect: the comparison is made at commit and cannot run aft
 
 - **Tests:** `ControlledValueRace.browser.test.tsx` → "a keystroke delivered before a re-render's effects have run is kept", "a re-render with the same value never resets an editor that is ahead of it", "a changed value still replaces the text, whatever the editor held"
 
+### 9.3.6 Effects Never Rewrite Unprocessed Input
+
+Between the browser inserting or deleting a character and the component handling its `input` event, the editor's text is ahead of everything the component has stored. React 16.9–17 flush pending effects exactly there, just before dispatching `input`. An effect that rewrote the editor from stored state erased the character (or restored a deleted one), and the input handler then saw no change: the keystroke vanished without an `onChange`. It took a prop that re-ran such an effect on every parent render (an inline `colors`, or a `fields` array of freshly built objects) and a keystroke before that render's effects had run. Every keystroke re-renders a controlled parent, so two keys in quick succession were enough.
+
+`hasUnprocessedInput()` is true while the focused editor's text is not what the stored value renders to. The comparison (`rendersAs`) allows for the two cases where they differ at rest: a carriage return renders as a line break, and a value of only line breaks leaves the editor without text. The four effects that write the editor from stored state skip the write while it is true, because the pending input re-processes the whole text with the current props a moment later: the caret-move re-highlight (§9.5.4, §9.5.7), the re-process after a fields change, the newline collapse when `multiline` turns off (§7.8) and the re-validation on validation props (§10.1). An open IME composition meets the same test.
+
+- **Tests:** `RerenderInputRace.browser.test.tsx` → "a keystroke right after a parent re-render, effects before the input event" and "…, effects after the input event" suites (18 each, "is kept with an inline …" for `onChange`, `onValidationChange`, the event handlers, `onTab`/`onAcceptSuggestion`, `colors`, `classNames`, `styles`, `fields` as a new array and as new objects, `features`, `dropdown`, `validateValue`, `parseDate`, `defaultField`, `savedSearches`/`searchHistory`, `fetchSuggestions`, `datePresets`/`prefix`/`suffix`, `interceptPaste`), "stays deleted with an inline colors"; `textUtils.test.ts` → "rendersAs" suite (4)
+
 ### 9.4 External Error Access
 
 Validation errors are accessible outside the component in two ways:

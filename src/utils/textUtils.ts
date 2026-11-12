@@ -85,6 +85,17 @@ export function getPlainText(element: HTMLElement): string {
 }
 
 /**
+ * Whether `domText` (from `getPlainText`) is what `value` renders to. They are
+ * the same string except that a carriage return renders as a line break, and
+ * a value of only line breaks leaves the editor without text.
+ */
+export function rendersAs(domText: string, value: string): boolean {
+  if (domText === value) return true;
+  const rendered = value.replace(/\r/g, '\n');
+  return domText === rendered || (domText === '' && !/[^\n]/.test(rendered));
+}
+
+/**
  * Find which token index the cursor (character offset) falls within.
  */
 export function findTokenAtOffset(tokens: Token[], offset: number): number {

@@ -1246,6 +1246,18 @@ When the input loses focus, the paren-matching effect re-renders highlighted HTM
 
 When the `value` prop changes (e.g. parent calls `setState('')`), the controlled-value effect calls `processInput` which clears the editor's `innerHTML` via `applyHighlight`. However, the paren-match effect (which runs in the same React effect flush) reads tokens from `stateRef.current.tokens`. Since `setTokens` is asynchronous, the paren-match effect could see stale tokens and rebuild the old highlighted HTML, overwriting the cleared editor. Fix: `processInput` now updates `stateRef.current.tokens` synchronously so all effects in the same flush see the correct token count. See `ElasticInput.browser.test.tsx` "controlled value reactivity".
 
+### 9.3.5 Controlled Value: Only a Changed Prop Is an External Edit
+
+The controlled-value sync applies the `value` prop only when the prop itself differs from the one it last saw; an equal value is the parent echoing `onChange`. The sync also re-runs whenever its callbacks change identity (an inline `onChange`, `onValidationChange`, `colors`, `parseDate`, …), and the same value passed again can be *older* than the editor: a keystroke the parent has not rendered yet. Comparing that older value with the editor and resetting to it undid the keystroke and announced the old value through `onChange`. Depending on the React version the character was lost, or stayed on screen with the caret one position back so that later characters landed before it (`red ribbon` typed as `red ribonb`). It took a re-render committing just before a keystroke, with that render's effects still pending, so neither slow nor fast typing showed it.
+
+The sync is a layout effect: the comparison is made at commit and cannot run after later input. As a passive effect, two keys handled back to back on a legacy root (`ReactDOM.render` on React 18) lost the second one the same way, through the parent's echo of the first.
+
+- A re-render with an unchanged `value` never touches the editor, even when the editor differs from it. An app that stores the query only on search keeps what the user typed across its re-renders.
+- A changed `value` replaces the text as before, as its own undo entry (§11.2).
+- The parent must still update `value` synchronously from `onChange`, as for any controlled input: a changed value that trails the editor (a debounced or deferred state) is applied as an external edit.
+
+- **Tests:** `ControlledValueRace.browser.test.tsx` → "a keystroke delivered before a re-render's effects have run is kept", "a re-render with the same value never resets an editor that is ahead of it", "a changed value still replaces the text, whatever the editor held"
+
 ### 9.4 External Error Access
 
 Validation errors are accessible outside the component in two ways:
@@ -1588,7 +1600,7 @@ The *filter* the caret is in is marked so a user can see which filter the value 
 | `onSearch` | `(query, ast, event?) => void` | — | Called on submit (Enter on value, Ctrl+Enter); `event` is the triggering keyboard/mouse event when available |
 | `onChange` | `(query, ast) => void` | — | Called on every input change |
 | `onValidationChange` | `(errors) => void` | — | Called when validation errors change |
-| `value` | `string` | — | Controlled value |
+| `value` | `string` | — | Controlled value; a change to the prop replaces the text, see §9.3.5 |
 | `defaultValue` | `string` | — | Initial uncontrolled value |
 | `savedSearches` | `SavedSearch[] \| () => Promise` | — | Saved search data or async loader |
 | `searchHistory` | `HistoryEntry[] \| () => Promise` | — | History data or async loader |

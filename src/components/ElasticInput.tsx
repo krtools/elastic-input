@@ -1624,9 +1624,16 @@ export function ElasticInput(props: ElasticInputProps) {
 
   // Handle controlled value changes. A parent echoing onChange is a no-op
   // here (equal value); a genuine external change is an edit and gets its
-  // own undo entry.
-  React.useEffect(() => {
-    if (value === undefined) return;
+  // own undo entry. Only a change to the prop itself counts: this also
+  // re-runs when its callbacks change identity, and the same value passed
+  // again may be older than the editor (a keystroke the parent has not
+  // rendered yet) — resetting to it undid that keystroke. A layout effect,
+  // so the comparison is made at commit and cannot run after later input.
+  const lastValuePropRef = React.useRef(value);
+  React.useLayoutEffect(() => {
+    const prevValue = lastValuePropRef.current;
+    lastValuePropRef.current = value;
+    if (value === undefined || value === prevValue) return;
     const next = lineNormalize(value);
     if (next !== currentValueRef.current) {
       currentValueRef.current = next;

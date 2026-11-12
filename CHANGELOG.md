@@ -5,14 +5,14 @@
 ### Features
 
 - **Tab between values** — With `features.valueNavigation`, Tab and Shift+Tab select the next and previous value (field values, bare terms, group contents, range bounds), open the field's full list with nothing highlighted, and leave the input at either end; `select: 'whole'` includes quotes, parens and modifiers, `contiguousTerms` treats adjacent bare terms as one value.
-- **`FieldValue` nodes record where their value is**
- — `valueStart` and `valueEnd` give the value text's own offsets (inside quotes, before any `~` or `^` modifier), the way range bounds already do.
+- **`FieldValue` nodes record where their value is** — `valueStart` and `valueEnd` give the value text's own offsets (inside quotes, before any `~` or `^` modifier), the way range bounds already do.
 - **`getSuggestions` can ignore the partial** — `{ ignorePartial: true }` offers everything for the caret's token while keeping it as the replacement range, for a caller that has the token selected.
 - **`dropdown.autoSelect` presets and callback** — Besides the booleans, `'input'` pre-highlights only when typing caused the update, `'never'` leaves it to the arrow keys, and a callback decides per update from the same context `open` gets.
 - **`source` on the dropdown open context** — Says what exactly caused an update (typing, a click, the arrow keys, focus, an accept, Ctrl+Space, the API, the bar, loaded fields, a mode change), finer than `trigger`.
 
 ### Fixes
 
+- **A parent re-render no longer undoes a keystroke** — The controlled `value` is applied only when the prop itself changes, so a re-render passing an older value cannot reset the editor and leave the caret a character back.
 - **Value errors underline the value itself** — Custom-validator and type errors on a quoted or boosted value used to be placed by the value's length from the clause end, so `price:"abc"^2` underlined the wrong characters.
 
 ### Demo

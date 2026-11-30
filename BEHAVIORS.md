@@ -297,6 +297,8 @@ The parser detects common structural/syntax mistakes and reports them via `parse
 | `a AND` | `AND` | "Missing search term after AND" |
 | `a OR` | `OR` | "Missing search term after OR" |
 | `NOT` (alone) | `NOT` | "Missing search term after NOT" |
+| `(a OR)`, `status:(active OR)` | `OR` | "Missing search term after OR" |
+| `(a AND)`, `(a NOT)` | `AND`, `NOT` | "Missing search term after AND" / "… after NOT" |
 | `AND a` | `AND` | "Unexpected AND" |
 | `a OR AND b` | `AND` | "Unexpected AND" |
 | `"hello world` | `"` | "Missing closing quote" |
@@ -306,7 +308,9 @@ Empty groups `()` are **not** flagged — the user is likely mid-typing. Properl
 
 Each error detection consumes the problematic token and produces exactly one error. The parser continues from the next token. Existing deferred display hides errors at the cursor position, preventing flash during typing.
 
-- **Tests:** `Parser.test.ts` → "syntax errors" suite (16 tests)
+**An operator right before a group's `)`.** Inside a group, a `)` where a term is expected closes the group: the operator before it is reported, as it is at the end of the input, and the paren is not a stray one. So `(a OR)` is a closed group around `a` with one error on `OR`, and in `status:(active OR) x` the `x` is outside the group. This is the state the caret passes through when typing in auto-closed parens (`status:(active OR|)`). A `)` after an operator outside any group (`a OR ) b`) is still "Unexpected closing parenthesis".
+
+- **Tests:** `Parser.test.ts` → "syntax errors" suite (incl. "reports the operator, not the paren, in …" (7 cases), "keeps what follows a group ending in an operator outside the group", "closes the inner group of nested groups when it ends in an operator", "keeps a boost on a group ending in an operator", "still reports a closing paren after an operator outside any group", "reports an operator before a missing closing paren as both errors")
 
 ---
 

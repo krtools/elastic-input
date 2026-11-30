@@ -22,6 +22,8 @@ export class Parser {
   private pos: number;
   private nonWsTokens: Token[];
   private errors: ErrorNode[] = [];
+  /** How many groups are open around the token being parsed. */
+  private groupDepth = 0;
 
   constructor(tokens: Token[]) {
     this.tokens = tokens;
@@ -111,6 +113,14 @@ export class Parser {
       return this.advance();
     }
     return undefined;
+  }
+
+  /** The contents of a group, after its `(`. */
+  private parseGroupBody(): ASTNode {
+    this.groupDepth++;
+    const expr = this.parseOr();
+    this.groupDepth--;
+    return expr;
   }
 
   private parseOr(): ASTNode {
@@ -358,18 +368,11 @@ export class Parser {
   private parsePrimary(): ASTNode {
     const token = this.peek();
 
-    if (!token) {
-      return {
-        type: 'Error',
-        value: '',
-        message: 'Unexpected end of input',
-        start: this.nonWsTokens.length > 0
-          ? this.nonWsTokens[this.nonWsTokens.length - 1].end
-          : 0,
-        end: this.nonWsTokens.length > 0
-          ? this.nonWsTokens[this.nonWsTokens.length - 1].end
-          : 0,
-      };
+    // Nothing where an operand belongs: the input ended, or the `)` that
+    // closes the group being parsed is next (it is left for the group)
+    if (!token || (token.type === TokenType.RPAREN && this.groupDepth > 0)) {
+      const at = this.pos > 0 ? this.nonWsTokens[this.pos - 1].end : 0;
+      return { type: 'Error', value: '', message: token ? 'Missing search term' : 'Unexpected end of input', start: at, end: at };
     }
 
     // Unexpected AND/OR at start of expression
@@ -437,7 +440,7 @@ export class Parser {
         };
         return this.applyGroupBoost(emptyGroup);
       }
-      const expr = this.parseOr();
+      const expr = this.parseGroupBody();
       const rparen = this.match(TokenType.RPAREN);
       if (!rparen) {
         this.errors.push({
@@ -514,7 +517,7 @@ export class Parser {
             };
             return this.applyGroupBoost(emptyFieldGroup);
           }
-          const expr = this.parseOr();
+          const expr = this.parseGroupBody();
           const rparen = this.match(TokenType.RPAREN);
           if (!rparen) {
             this.errors.push({

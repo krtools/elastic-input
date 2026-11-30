@@ -691,6 +691,55 @@ describe('Parser', () => {
       });
     });
 
+    // An operator right before a group's `)`: the paren closes the group, it is not a stray one
+    it.each([
+      ['(a OR)', 'Missing search term after OR', 3, 5],
+      ['(a AND)', 'Missing search term after AND', 3, 6],
+      ['(a NOT)', 'Missing search term after NOT', 3, 6],
+      ['(NOT)', 'Missing search term after NOT', 1, 4],
+      ['(OR)', 'Unexpected OR', 1, 3],
+      ['status:(active OR)', 'Missing search term after OR', 15, 17],
+      ['status:(active OR )', 'Missing search term after OR', 15, 17],
+    ])('reports the operator, not the paren, in %s', (input, message, start, end) => {
+      const { ast, errors } = parseWithErrors(input);
+      expect(errors).toEqual([expect.objectContaining({ message, start, end })]);
+      // The group is closed by its own paren
+      expect(ast).toMatchObject({ start: 0, end: input.length });
+      expect(['Group', 'FieldGroup']).toContain(ast!.type);
+    });
+
+    it('keeps what follows a group ending in an operator outside the group', () => {
+      const { ast, errors } = parseWithErrors('status:(active OR) x');
+      expect(errors).toEqual([expect.objectContaining({ message: 'Missing search term after OR' })]);
+      expect(ast).toMatchObject({
+        type: 'BooleanExpr',
+        implicit: true,
+        left: { type: 'FieldGroup', start: 0, end: 18, expression: { type: 'BareTerm', value: 'active' } },
+        right: { type: 'BareTerm', value: 'x', start: 19, end: 20 },
+      });
+    });
+
+    it('closes the inner group of nested groups when it ends in an operator', () => {
+      const { ast, errors } = parseWithErrors('(a (b OR) c)');
+      expect(errors).toEqual([expect.objectContaining({ message: 'Missing search term after OR', start: 6, end: 8 })]);
+      expect(ast).toMatchObject({ type: 'Group', start: 0, end: 12 });
+    });
+
+    it('keeps a boost on a group ending in an operator', () => {
+      const { ast } = parseWithErrors('(a OR)^2');
+      expect(ast).toMatchObject({ type: 'Group', boost: 2, start: 0, end: 8 });
+    });
+
+    it('still reports a closing paren after an operator outside any group', () => {
+      const { errors } = parseWithErrors('a OR ) b');
+      expect(errors).toEqual([expect.objectContaining({ message: 'Unexpected closing parenthesis', start: 5, end: 6 })]);
+    });
+
+    it('reports an operator before a missing closing paren as both errors', () => {
+      const { errors } = parseWithErrors('(a OR');
+      expect(errors.map(e => e.message)).toEqual(['Missing search term after OR', 'Missing closing parenthesis']);
+    });
+
     it('reports unexpected AND at start', () => {
       const { ast, errors } = parseWithErrors('AND a');
       expect(ast).not.toBeNull();

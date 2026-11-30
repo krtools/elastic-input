@@ -14,6 +14,7 @@
 
 - **A parent re-render no longer undoes a keystroke** — The controlled `value` is applied only when the prop itself changes, so a re-render passing an older value cannot reset the editor and leave the caret a character back.
 - **A keystroke right after a re-render is no longer dropped** — With an inline `colors` or a `fields` array of new objects, React 16–17 could repaint the editor from older state and erase the character just typed, or restore one just deleted.
+- **An operator right before a group's `)` no longer breaks the group** — `(a OR)` reported a stray and a missing paren and pulled what followed into the group; it is now a closed group with "Missing search term after OR", as `a OR` gives at the end of the input.
 - **Value errors underline the value itself** — Custom-validator and type errors on a quoted or boosted value used to be placed by the value's length from the clause end, so `price:"abc"^2` underlined the wrong characters.
 
 ### Demo

@@ -40,7 +40,8 @@ export default defineConfig({
       // Desktop size: the default (414px) is narrow enough to switch the
       // suggestions to the sheet presentation; phone tests set page.viewport()
       viewport: { width: 1280, height: 800 },
-      instances: [{ browser: 'chromium' }],
+      // Chromium by default; EI_BROWSERS=chromium,firefox,webkit runs the same suites in each
+      instances: (process.env.EI_BROWSERS || 'chromium').split(',').map(browser => ({ browser: browser as 'chromium' | 'firefox' | 'webkit' })),
       commands: { mouseGesture },
     },
   },

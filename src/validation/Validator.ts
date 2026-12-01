@@ -13,6 +13,25 @@ function normalizeValidateResult(result: ValidateReturn): { message: string; sev
   return result;
 }
 
+/** The built-in check of a value against its field's type; null when it passes. */
+function typeError(field: FieldConfig, value: string, quoted: boolean, operator: string, parseDateFn?: ParseDateFn): string | null {
+  // A lone `*` asks whether the field has any value, whatever its type
+  if (value === '*' && !quoted && operator === ':') return null;
+  switch (field.type) {
+    case 'number':
+      return validateNumber(value);
+    case 'date':
+      return validateDate(value, parseDateFn);
+    case 'boolean':
+      return value !== 'true' && value !== 'false' ? `Expected "true" or "false", got "${value}"` : null;
+    case 'ip':
+      return !/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(value) && !value.includes('*')
+        ? `"${value}" is not a valid IP address` : null;
+    default:
+      return null;
+  }
+}
+
 /** Error type categories for validation errors. */
 export type ValidationErrorType =
   | 'SYNTAX_ERROR'
@@ -155,25 +174,7 @@ export class Validator {
         }
         // Type-specific validation when defaultField is set
         if (dfConfig && node.value !== '') {
-          let error: string | null = null;
-          switch (dfConfig.type) {
-            case 'number':
-              error = validateNumber(node.value);
-              break;
-            case 'date':
-              error = validateDate(node.value, parseDateFn);
-              break;
-            case 'boolean':
-              if (node.value !== 'true' && node.value !== 'false') {
-                error = `Expected "true" or "false", got "${node.value}"`;
-              }
-              break;
-            case 'ip':
-              if (!/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(node.value) && !node.value.includes('*')) {
-                error = `"${node.value}" is not a valid IP address`;
-              }
-              break;
-          }
+          const error = typeError(dfConfig, node.value, node.quoted, ':', parseDateFn);
           if (error) {
             errors.push({ message: error, start: node.start, end: node.end, field: dfConfig.name, type: 'INVALID_VALUE' });
           }
@@ -274,25 +275,7 @@ export class Validator {
         }
 
         // Type-specific validation
-        let error: string | null = null;
-        switch (field.type) {
-          case 'number':
-            error = validateNumber(node.value);
-            break;
-          case 'date':
-            error = validateDate(node.value, parseDateFn);
-            break;
-          case 'boolean':
-            if (node.value !== 'true' && node.value !== 'false') {
-              error = `Expected "true" or "false", got "${node.value}"`;
-            }
-            break;
-          case 'ip':
-            if (!/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(node.value) && !node.value.includes('*')) {
-              error = `"${node.value}" is not a valid IP address`;
-            }
-            break;
-        }
+        let error = typeError(field, node.value, node.quoted, node.operator, parseDateFn);
 
         // Check comparison operators
         if (node.operator !== ':' && field.type !== 'number' && field.type !== 'date') {
@@ -435,25 +418,7 @@ export class Validator {
     field: FieldConfig, value: string, quoted: boolean, operator: string,
     start: number, end: number, errors: ValidationError[], validateValueFn?: ValidateValueFn, parseDateFn?: ParseDateFn,
   ): void {
-    let error: string | null = null;
-    switch (field.type) {
-      case 'number':
-        error = validateNumber(value);
-        break;
-      case 'date':
-        error = validateDate(value, parseDateFn);
-        break;
-      case 'boolean':
-        if (value !== 'true' && value !== 'false') {
-          error = `Expected "true" or "false", got "${value}"`;
-        }
-        break;
-      case 'ip':
-        if (!/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(value) && !value.includes('*')) {
-          error = `"${value}" is not a valid IP address`;
-        }
-        break;
-    }
+    let error = typeError(field, value, quoted, operator, parseDateFn);
 
     if (operator !== ':' && field.type !== 'number' && field.type !== 'date') {
       error = `Comparison operator "${operator}" is not valid for ${field.type} fields`;

@@ -1340,7 +1340,9 @@ Value errors use the node's `valueStart`/`valueEnd` (§2.1), so quotes and modif
 | `ip` | Valid IPv4, wildcards (`192.168.*`) | Malformed addresses |
 | `string` | Anything | — |
 
-- **Tests:** `Validator.test.ts` → "flags invalid numbers", "accepts valid numbers", "flags invalid booleans", "accepts valid booleans", "flags invalid IP addresses", "accepts valid IP addresses", "accepts wildcard IP", "flags invalid dates", "accepts valid date formats"
+**A lone `*` is valid for every type.** `created:*`, `price:*` and `is_vip:*` ask whether the field has any value (Elasticsearch rewrites a pure `*` to an exists query), so the type check is skipped. The same holds for a `*` term in a field group (`created:(* OR 2024-01-01)`) and for a bare `*` under a typed `defaultField`. Everything else is still checked against the type: a quoted `"*"` (a literal), a `*` after a comparison operator (`created:>*`), `**` and patterns such as `price:1*`. `validateValue` still receives the `*`, and its verdict stands.
+
+- **Tests:** `Validator.test.ts` → "flags invalid numbers", "accepts valid numbers", "flags invalid booleans", "accepts valid booleans", "flags invalid IP addresses", "accepts valid IP addresses", "accepts wildcard IP", "flags invalid dates", "accepts valid date formats"; "A lone * as a value (the field has any value)" suite
 
 ### 9.8 Comparison Operator Validation
 

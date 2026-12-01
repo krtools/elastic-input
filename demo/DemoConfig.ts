@@ -44,6 +44,9 @@ export const ECOMMERCE_FIELDS: FieldConfig[] = [
 
 /** Top-level demo validator — handles all custom validation in one place. */
 export function demoValidateValue(ctx: ValidateValueContext): ValidateReturn {
+  // A lone `*` asks whether the field has any value: not a pattern, nothing to check
+  if (!ctx.quoted && ctx.value === '*') return null;
+
   // Leading wildcard warning (applies to all non-phrase values)
   if (!ctx.quoted && (ctx.value.startsWith('*') || ctx.value.startsWith('?'))) {
     return { message: 'Leading wildcard — query may be slow and could be queued', severity: 'warning' };

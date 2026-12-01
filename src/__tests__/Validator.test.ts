@@ -219,6 +219,60 @@ describe('Star (*) as field name', () => {
   });
 });
 
+describe('A lone * as a value (the field has any value)', () => {
+  it.each([
+    'created:*', 'price:*', 'is_vip:*', 'ip:*', 'status:*',
+    '-created:*', 'NOT price:*', 'created:*^2', 'status:active AND created:*',
+  ])('accepts %s', (query) => {
+    expect(validate(query)).toHaveLength(0);
+  });
+
+  it.each(['created:(*)', 'price:(*)', 'is_vip:(*)', 'created:(* OR 2024-01-01)', 'created:(NOT *)'])(
+    'accepts it in the field group %s', (query) => {
+      expect(validate(query)).toHaveLength(0);
+    });
+
+  it('still checks the other values of a field group', () => {
+    const errors = validate('created:(* OR bogus)');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ start: 14, end: 19, type: 'INVALID_VALUE' });
+    expect(errors[0].message).toContain('"bogus" is not a valid date');
+  });
+
+  it('accepts it as a bare term under a typed defaultField', () => {
+    const run = (defaultField: string) =>
+      new Validator(FIELDS).validate(new Parser(new Lexer('*').tokenize()).parse(), undefined, undefined, defaultField);
+    expect(run('created')).toHaveLength(0);
+    expect(run('price')).toHaveLength(0);
+    expect(run('is_vip')).toHaveLength(0);
+  });
+
+  it.each([
+    ['created:**', 8, 10, '"**" is not a valid date'],
+    ['created:abc*', 8, 12, '"abc*" is not a valid date'],
+    ['created:?', 8, 9, '"?" is not a valid date'],
+    ['created:"*"', 9, 10, '"*" is not a valid date'],
+    ['created:>*', 9, 10, '"*" is not a valid date'],
+    ['price:1*', 6, 8, '"1*" is not a valid number'],
+    ['price:>=*', 8, 9, '"*" is not a valid number'],
+    ['is_vip:t*', 7, 9, 'Expected "true" or "false", got "t*"'],
+  ])('still flags %s', (query, start, end, message) => {
+    const errors = validate(query);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ start, end, type: 'INVALID_VALUE' });
+    expect(errors[0].message).toContain(message);
+  });
+
+  it('hands the * to validateValue, whose verdict stands', () => {
+    const calls: ValidateValueContext[] = [];
+    const errors = validate('created:*', (ctx) => { calls.push(ctx); return 'No open-ended dates'; });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ value: '*', position: 'field_value', fieldName: 'created', quoted: false });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ message: 'No open-ended dates', start: 8, end: 9, type: 'CUSTOM' });
+  });
+});
+
 describe('Group boost validation', () => {
   it('accepts positive boost on group', () => {
     expect(validate('(status:active OR status:inactive)^2')).toHaveLength(0);

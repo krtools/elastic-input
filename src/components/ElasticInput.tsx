@@ -2577,10 +2577,12 @@ export function ElasticInput(props: ElasticInputProps) {
         return;
       }
       const toks = stateRef.current.tokens;
-      const offset = toks.length > 0 ? getCaretCharOffset(editorRef.current) : 0;
-      // Restore cursorOffset from DOM — blur teardown sets it to -1
+      // Restore the selection from the DOM (blur teardown sets cursorOffset to
+      // -1): the whole range, which may have been set since the focus event
+      const sel = toks.length > 0 ? getSelectionCharRange(editorRef.current) : { start: 0, end: 0 };
+      const offset = sel.start;
       setCursorOffset(offset);
-      setSelectionEnd(offset);
+      setSelectionEnd(sel.end);
       triggerSuggestionsFromNavigation(toks, offset, undefined, { source: 'focus' });
     });
     rafIdsRef.current.add(id);

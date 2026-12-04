@@ -581,8 +581,25 @@ describe("presentation: 'sheet' — the ⋯ menu", () => {
     await click(q('.ei-bar-more'));
     expect(await waitFor(() => actions().length === 2)).toBe(true);
     await click(rows()[0]);
-    expect(await waitFor(() => api.getValue() === 'a # e')).toBe(true);
+    await waitFor(() => api.getValue() === 'a # e');
+    expect(api.getValue()).toBe('a # e');
     expect(api.getSelection()).toEqual({ start: 3, end: 3 });
+  });
+
+  it('a selection made in the same frame as the focus is the one replaced', async () => {
+    const { api } = await setup({ savedSearches: SAVED });
+    api.setValue('a bcd e');
+    api.blur();
+    expect(await waitFor(() => q('.ei-bar') === null)).toBe(true);
+    api.focus();
+    api.setSelection(2, 5); // "bcd", before the focus has read the selection back
+    expect(await waitFor(() => q('.ei-bar-more') !== null)).toBe(true);
+    await pause(100);
+    await click(q('.ei-bar-more'));
+    expect(await waitFor(() => actions().length === 2)).toBe(true);
+    await click(rows()[0]);
+    await waitFor(() => api.getValue() === 'a # e');
+    expect(api.getValue()).toBe('a # e');
   });
 
   it('barActions follow the built-ins and receive the query and the api', async () => {

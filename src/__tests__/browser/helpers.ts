@@ -2,8 +2,11 @@
  * Shared helpers for the browser tests: polling, pausing and querying.
  * (Rendering lives in renderHelper.)
  */
-import { commands } from 'vitest/browser';
+import { commands, server } from 'vitest/browser';
 import { findNodeAtOffset } from '../../utils/cursorUtils';
+
+/** The engine the tests run in, for the few places where the engines differ. */
+export const browserName = server.browser as 'chromium' | 'firefox' | 'webkit';
 
 /** Polls `fn` until it returns true, or the timeout passes (then false). */
 export async function waitFor(fn: () => boolean | Promise<boolean>, timeout = 3000, interval = 50): Promise<boolean> {
@@ -20,6 +23,35 @@ export const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 export const q = (sel: string) => document.querySelector(sel) as HTMLElement | null;
 
 export const qa = (sel: string) => Array.from(document.querySelectorAll(sel)) as HTMLElement[];
+
+/**
+ * Fires a copy or cut on `el` as the browser would, and returns what the
+ * handlers put on the clipboard. It is read while the event is dispatched,
+ * from the event's own DataTransfer: Firefox gives a constructed event one of
+ * its own in place of the one passed in.
+ */
+export function fireClipboard(el: HTMLElement, type: 'copy' | 'cut'): { text: string; types: string[]; defaultPrevented: boolean } {
+  const event = new ClipboardEvent(type, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+  let text = '';
+  let types: string[] = [];
+  // On the window: after React's handlers, which run when the event reaches the document
+  const read = (e: Event) => {
+    const data = (e as ClipboardEvent).clipboardData;
+    text = data?.getData('text/plain') ?? '';
+    types = Array.from(data?.types ?? []);
+  };
+  window.addEventListener(type, read);
+  try { el.dispatchEvent(event); } finally { window.removeEventListener(type, read); }
+  return { text, types, defaultPrevented: event.defaultPrevented };
+}
+
+/** Fires a paste of `text` on `el`. `data` and `dataType` are how Firefox's constructor takes the text. */
+export function firePaste(el: HTMLElement, text: string): void {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  const init = { clipboardData, data: text, dataType: 'text/plain', bubbles: true, cancelable: true };
+  el.dispatchEvent(new ClipboardEvent('paste', init as ClipboardEventInit));
+}
 
 /** Viewport point just inside the left edge of the character at `offset` in `root`. */
 export function pointAt(root: HTMLElement, offset: number): { x: number; y: number } {

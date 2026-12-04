@@ -51,11 +51,12 @@ describe('suggestions requested while async fields load', () => {
   });
 
   it('a partial typed during the load completes once the fields arrive', async () => {
-    const { editorEl } = mount();
+    // A load that is still running when the typing is done, in the slower engines too
+    const { editorEl } = mount({ fields: slowFields(1500) });
     await page.elementLocator(editorEl).click();
     await userEvent.type(page.elementLocator(editorEl), 'seg');
     expect(await waitFor(() => items().join('|').includes('Loading fields...'))).toBe(true);
-    expect(await waitFor(() => items().length === 1 && items()[0].includes('segment'), 2000)).toBe(true);
+    expect(await waitFor(() => items().length === 1 && items()[0].includes('segment'), 4000)).toBe(true);
   });
 
   it('a rejected loader shows the error row and unblocks', async () => {

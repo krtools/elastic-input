@@ -14,6 +14,7 @@ npm run test:watch   # Watch mode
 npx vitest run src/__tests__/Lexer.test.ts          # Single test file
 npx vitest run -t "flags unknown fields"            # Single test by name
 npm run test:browser # Browser integration tests (Playwright)
+EI_BROWSERS=chromium,firefox,webkit npm run test:browser  # The same suites in all three engines
 npx tsc --noEmit     # Type check without emitting
 npm run lint         # ESLint (flat config, type-aware; src/ and demo/)
 ```

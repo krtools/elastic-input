@@ -28,7 +28,8 @@ describe('mobile keyboard attributes', () => {
   it('turns off autocapitalize/autocorrect and labels the return key Search', () => {
     renderInto(React.createElement(ElasticInput, { fields: FIELDS }));
     const el = editorEl();
-    expect(el.getAttribute('autocapitalize')).toBe('off');
+    // Firefox writes the attribute as `none`, the same setting by its other name
+    expect(['off', 'none']).toContain(el.getAttribute('autocapitalize'));
     expect(el.getAttribute('autocorrect')).toBe('off');
     expect(el.getAttribute('enterkeyhint')).toBe('search');
     expect(el.getAttribute('spellcheck')).toBe('false');

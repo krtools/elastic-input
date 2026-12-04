@@ -43,6 +43,9 @@ async function setup(value: string, selection: number, props: Partial<ElasticInp
   ));
   const editorEl = q('.ei-editor')!;
   await page.elementLocator(editorEl).click();
+  // The focus shows its list a frame later. Firefox and WebKit return from the
+  // click before that, and the list would then open on the value set below.
+  await waitFor(() => items().length > 0, 500);
   handle.api!.set({ value, selection });
   expect(await waitFor(() => handle.api?.getValue() === value)).toBe(true);
   await pause(50);

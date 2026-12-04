@@ -10,7 +10,7 @@ import { ElasticInput } from '../../components/ElasticInput';
 import { ElasticInputAPI, ElasticInputProps, FieldConfig } from '../../types';
 import { getSelectionCharRange } from '../../utils/cursorUtils';
 import { renderInto, cleanup } from './renderHelper';
-import { waitFor, pause } from './helpers';
+import { waitFor, pause, browserName } from './helpers';
 
 afterEach(cleanup);
 
@@ -214,7 +214,8 @@ describe('api.getSelection', () => {
       handle.api!.setSelection(7, 13);
       button.focus();
       expect(document.activeElement).not.toBe(editorEl);
-      expect(handle.api!.getSelection()).toEqual({ start: 7, end: 13 });
+      // WebKit drops an editor's selection when a script takes the focus away
+      expect(handle.api!.getSelection()).toEqual(browserName === 'webkit' ? null : { start: 7, end: 13 });
     } finally {
       button.remove();
     }

@@ -25,6 +25,8 @@ const mouseGesture: BrowserCommand<[steps: MouseStep[]]> = async ({ page, frame 
   }
 };
 
+const browsers = (process.env.EI_BROWSERS || 'chromium').split(',') as ('chromium' | 'firefox' | 'webkit')[];
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -33,6 +35,9 @@ export default defineConfig({
   },
   test: {
     include: ['src/__tests__/browser/**/*.test.{ts,tsx}'],
+    // Firefox and WebKit give the keyboard to one page at a time, so test files
+    // running side by side take each other's keys: with either, one file at a time
+    fileParallelism: browsers.every(b => b === 'chromium'),
     browser: {
       enabled: true,
       provider: playwright(),
@@ -41,7 +46,7 @@ export default defineConfig({
       // suggestions to the sheet presentation; phone tests set page.viewport()
       viewport: { width: 1280, height: 800 },
       // Chromium by default; EI_BROWSERS=chromium,firefox,webkit runs the same suites in each
-      instances: (process.env.EI_BROWSERS || 'chromium').split(',').map(browser => ({ browser: browser as 'chromium' | 'firefox' | 'webkit' })),
+      instances: browsers.map(browser => ({ browser })),
       commands: { mouseGesture },
     },
   },

@@ -10,7 +10,7 @@ import { ElasticInput } from '../../components/ElasticInput';
 import { ElasticInputAPI, ElasticInputProps, FieldConfig } from '../../types';
 import { getCaretCharOffset } from '../../utils/cursorUtils';
 import { renderInto, cleanup } from './renderHelper';
-import { waitFor, pause } from './helpers';
+import { waitFor, pause, firePaste } from './helpers';
 
 afterEach(cleanup);
 
@@ -20,11 +20,7 @@ const editorEl = () => document.querySelector('.ei-editor') as HTMLElement;
 const lineBreaks = () => editorEl().querySelectorAll('br:not([data-sentinel])').length;
 
 /** userEvent.paste delivers no clipboardData here; dispatch the event the handler reads. */
-function pasteText(text: string) {
-  const dt = new DataTransfer();
-  dt.setData('text/plain', text);
-  editorEl().dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-}
+const pasteText = (text: string) => firePaste(editorEl(), text);
 
 /** Harness whose `multiline` can be flipped from the test. */
 function setup(initialMultiline: boolean, props: Partial<ElasticInputProps> = {}) {

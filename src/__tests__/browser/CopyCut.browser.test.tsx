@@ -9,7 +9,7 @@ import * as React from 'react';
 import { ElasticInput } from '../../components/ElasticInput';
 import { ElasticInputAPI, ElasticInputProps, FieldConfig } from '../../types';
 import { renderInto, cleanup } from './renderHelper';
-import { waitFor } from './helpers';
+import { waitFor, fireClipboard } from './helpers';
 
 afterEach(cleanup);
 
@@ -31,14 +31,6 @@ async function setup(props: Partial<ElasticInputProps> = {}) {
   return { api: () => handle.api!, editorEl, editor };
 }
 
-/** Fires a copy or cut the way the browser would, with a DataTransfer the handler can write to. */
-function clipboardEvent(editorEl: HTMLElement, type: 'copy' | 'cut') {
-  const clipboardData = new DataTransfer();
-  const event = new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true });
-  editorEl.dispatchEvent(event);
-  return { clipboardData, defaultPrevented: event.defaultPrevented };
-}
-
 describe('copy', () => {
   it('puts only the selected query text on the clipboard', async () => {
     const { api, editorEl, editor } = await setup();
@@ -46,10 +38,10 @@ describe('copy', () => {
     expect(await waitFor(() => api().getValue() === TEXT)).toBe(true);
     api().setSelection(7, 13); // active
 
-    const { clipboardData, defaultPrevented } = clipboardEvent(editorEl, 'copy');
+    const { text, types, defaultPrevented } = fireClipboard(editorEl, 'copy');
     expect(defaultPrevented).toBe(true);
-    expect(clipboardData.getData('text/plain')).toBe('active');
-    expect(Array.from(clipboardData.types)).toEqual(['text/plain']);
+    expect(text).toBe('active');
+    expect(types).toEqual(['text/plain']);
     expect(api().getValue()).toBe(TEXT);
   });
 
@@ -61,8 +53,8 @@ describe('copy', () => {
     expect(await waitFor(() => api().getValue() === 'status:active\nage:42')).toBe(true);
     api().setSelection(0, api().getValue().length);
 
-    const { clipboardData } = clipboardEvent(editorEl, 'copy');
-    expect(clipboardData.getData('text/plain')).toBe('status:active\nage:42');
+    const { text } = fireClipboard(editorEl, 'copy');
+    expect(text).toBe('status:active\nage:42');
   });
 
   it('leaves the event to the browser with nothing selected', async () => {
@@ -71,9 +63,9 @@ describe('copy', () => {
     expect(await waitFor(() => api().getValue() === TEXT)).toBe(true);
     api().setSelection(3, 3);
 
-    const { clipboardData, defaultPrevented } = clipboardEvent(editorEl, 'copy');
+    const { types, defaultPrevented } = fireClipboard(editorEl, 'copy');
     expect(defaultPrevented).toBe(false);
-    expect(Array.from(clipboardData.types)).toEqual([]);
+    expect(types).toEqual([]);
   });
 });
 
@@ -84,9 +76,9 @@ describe('cut', () => {
     expect(await waitFor(() => api().getValue() === TEXT)).toBe(true);
     api().setSelection(7, 13);
 
-    const { clipboardData, defaultPrevented } = clipboardEvent(editorEl, 'cut');
+    const { text, defaultPrevented } = fireClipboard(editorEl, 'cut');
     expect(defaultPrevented).toBe(true);
-    expect(clipboardData.getData('text/plain')).toBe('active');
+    expect(text).toBe('active');
     expect(await waitFor(() => api().getValue() === 'status: AND age:42')).toBe(true);
     expect(api().getSelection()).toMatchObject({ start: 7, end: 7 });
 

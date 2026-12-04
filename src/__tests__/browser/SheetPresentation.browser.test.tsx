@@ -178,7 +178,8 @@ describe("presentation: 'sheet' — the bar", () => {
       await userEvent.type(editor, 'sta');
       expect(await waitFor(() => chips().length === 1)).toBe(true);
       const chip = q('.ei-chip')!;
-      const ev = new TouchEvent('touchstart', { cancelable: true, bubbles: true, touches: [new Touch({ identifier: 1, target: chip, clientX: 10, clientY: 10 })] });
+      // A plain event of that type: desktop Firefox has no TouchEvent and desktop WebKit cannot construct one
+      const ev = new Event('touchstart', { cancelable: true, bubbles: true });
       chip.dispatchEvent(ev);
       expect(ev.defaultPrevented).toBe(true);
       expect(getComputedStyle(q('.ei-bar')!).touchAction).toBe('none');
@@ -195,7 +196,7 @@ describe("presentation: 'sheet' — the bar", () => {
       touch('pointerdown', chip, r.left + 10, r.top + 10);
       touch('pointermove', chip, r.left - 40, r.top + 10);
       touch('pointermove', chip, r.left - 110, r.top + 10);
-      expect(strip.scrollLeft).toBe(120);
+      expect(Math.round(strip.scrollLeft)).toBe(120); // Firefox scrolls to a fraction of a pixel
       touch('pointerup', chip, r.left - 110, r.top + 10);
       await pause(100);
       expect(api.getValue()).toBe('attr');
@@ -300,6 +301,8 @@ describe("presentation: 'sheet' — the bar", () => {
     it('the sheet is a labelled modal dialog with a drag handle and an entrance animation', async () => {
       const { editor } = await setup();
       await userEvent.type(editor, 'sta');
+      // The button is found by its label, which changes when the chip arrives
+      expect(await waitFor(() => chips().length === 1)).toBe(true);
       await click(q('.ei-bar-open'));
       expect(await waitFor(() => q('.ei-sheet') !== null)).toBe(true);
       const sheet = q('.ei-sheet')!;
@@ -313,6 +316,7 @@ describe("presentation: 'sheet' — the bar", () => {
     it('a downward swipe on the header closes the sheet; a short one snaps back', async () => {
       const { editor } = await setup();
       await userEvent.type(editor, 'sta');
+      expect(await waitFor(() => chips().length === 1)).toBe(true);
       await click(q('.ei-bar-open'));
       expect(await waitFor(() => q('.ei-sheet') !== null)).toBe(true);
       const header = q('.ei-sheet-header')!;
@@ -435,7 +439,7 @@ describe("presentation: 'sheet' — the sheet", () => {
     strip.dispatchEvent(new Event('scroll'));
     await userEvent.keyboard('{ArrowDown}'); // re-renders the bar (highlight moves), same list
     await pause(100);
-    expect(q('.ei-bar-chips')!.scrollLeft).toBe(120);
+    expect(Math.round(q('.ei-bar-chips')!.scrollLeft)).toBe(120);
   });
 
   it('closes on ×, on the backdrop, and on Escape — the bar stays while focused', async () => {

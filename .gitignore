@@ -13,3 +13,4 @@ coverage/
 .claude/
 .vitest-attachments/
 __screenshots__/
+/*.tgz

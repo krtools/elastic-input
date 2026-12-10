@@ -290,6 +290,39 @@ describe('ElasticInput browser tests', () => {
     });
   });
 
+  describe('typing right after an accept', () => {
+    it('text typed in the same frame as an accept keeps its own list', async () => {
+      // The accept shows the next list a frame later, from the text as it was
+      // then: over anything typed in that frame it would be the wrong list
+      const handle: { api: ElasticInputAPI | null } = { api: null };
+      renderInto(
+        React.createElement(ElasticInput, {
+          fields: FIELDS,
+          fetchSuggestions: mockFetchSuggestions,
+          dropdown: { open: 'always' as const },
+          inputRef: (a: ElasticInputAPI) => { handle.api = a; },
+        }),
+      );
+      const editorEl = document.querySelector(EDITOR) as HTMLElement;
+      const editor = page.elementLocator(editorEl);
+      const highlighted = () => (document.querySelector('.ei-dropdown-item--selected')?.textContent ?? '').toLowerCase();
+      await editor.click();
+      await userEvent.type(editor, 'is_v');
+      expect(await waitFor(() => highlighted().includes('vip'))).toBe(true);
+      await userEvent.keyboard('{Enter}');
+      expect(await waitFor(() => handle.api!.getValue() === 'is_vip:')).toBe(true);
+      await userEvent.keyboard('t');
+      expect(await waitFor(() => highlighted().includes('true'))).toBe(true);
+
+      expect(handle.api!.acceptSuggestion()).toBe(true);
+      expect(handle.api!.getValue()).toBe('is_vip:true ');
+      document.execCommand('insertText', false, 'lev'); // typed before the frame is out
+      expect(await waitFor(() => handle.api!.getValue() === 'is_vip:true lev')).toBe(true);
+      await new Promise(r => setTimeout(r, 300));
+      expect(highlighted()).toContain('level');
+    });
+  });
+
   describe('always-mode operator suppression', () => {
     async function setCaret(editorEl: HTMLElement, offset: number) {
       setCaretCharOffset(editorEl, offset);

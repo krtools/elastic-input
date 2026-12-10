@@ -1240,7 +1240,7 @@ When the input loses focus (blur), `cursorOffset` is set to `-1`, which causes a
 
 ### 9.3.2 Blur Cancels In-Flight Async Suggestions
 
-When the input loses focus, any pending async suggestion fetch (field values, saved searches, history) is aborted. This prevents the dropdown from appearing on a blurred input with stale or mis-positioned results. The abort controller is signalled, debounce timers are cleared, and the loading delay timer is cancelled. An accepted suggestion shows the next list a frame later; when the focus has left the component in that frame, it does not (it used to open on the blurred input, most often in Firefox). See `ElasticInput.browser.test.tsx` "blur cancels async suggestions", including "a blur in the same frame as an accept leaves the list closed".
+When the input loses focus, any pending async suggestion fetch (field values, saved searches, history) is aborted. This prevents the dropdown from appearing on a blurred input with stale or mis-positioned results. The abort controller is signalled, debounce timers are cleared, and the loading delay timer is cancelled. An accepted suggestion shows the next list a frame later; when the focus has left the component in that frame, it does not (it used to open on the blurred input, most often in Firefox). Nor when text was typed in that frame: that text already has its own list, which the accept's would replace with one for the text before it. See `ElasticInput.browser.test.tsx` "blur cancels async suggestions", including "a blur in the same frame as an accept leaves the list closed", and "text typed in the same frame as an accept keeps its own list".
 
 ### 9.3.3 Blur Not Blocked by Paren Highlighting
 

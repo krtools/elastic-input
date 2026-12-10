@@ -1415,7 +1415,7 @@ export function ElasticInput(props: ElasticInputProps) {
       applyNewValue(newValue, newCursorPos, (newTokens, newAst) => {
         if (afterAccept) {
           afterAccept(newValue, newAst);
-        } else if (isInternalNode(document.activeElement)) {
+        } else if (isInternalNode(document.activeElement) && currentValueRef.current === newValue) {
           updateSuggestionsFromTokens(newTokens, newCursorPos);
         }
       });
@@ -1432,8 +1432,9 @@ export function ElasticInput(props: ElasticInputProps) {
       } else if (shouldSubmit) {
         setSheetOpen(false);
         if (onSearch) onSearch(newValue, newAst, triggerEvent);
-      } else if (isInternalNode(document.activeElement)) {
-        // A frame has passed: after a blur in it the list stays closed
+      } else if (isInternalNode(document.activeElement) && currentValueRef.current === newValue) {
+        // A frame has passed. After a blur in it the list stays closed, and
+        // text typed in it already has its own list.
         updateSuggestionsFromTokens(newTokens, newCursorPos);
       }
     });

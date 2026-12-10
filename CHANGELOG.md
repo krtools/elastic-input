@@ -17,6 +17,7 @@
 - **An operator right before a group's `)` no longer breaks the group** — `(a OR)` reported a stray and a missing paren and pulled what followed into the group; it is now a closed group with "Missing search term after OR", as `a OR` gives at the end of the input.
 - **The caret survives a blur in WebKit** — WebKit drops a blurred editor's selection and refocuses at the start; the editor now remembers it, so `getSelection()` and a scripted or keyboard focus behave as in Chromium and Firefox.
 - **A blur right after accepting a suggestion keeps the list closed** — The list for the next position was shown a frame after the accept without checking the focus, so it could open on a blurred input.
+- **Typing right after accepting a suggestion keeps its own list** — Text typed within a frame of the accept had its list replaced by the one for the text before it.
 - **A selection made right after focusing is kept** — The focus recorded only the caret a frame later, so the ⋯ menu's `#` or `!` went beside a selection made in that frame instead of replacing it.
 - **`field:*` is valid on date, number and boolean fields** — The lone `*` (the field has any value) was checked against the field's type, so `created:*` was flagged as not a valid date.
 - **Value errors underline the value itself** — Custom-validator and type errors on a quoted or boosted value used to be placed by the value's length from the clause end, so `price:"abc"^2` underlined the wrong characters.

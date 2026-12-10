@@ -1415,7 +1415,7 @@ export function ElasticInput(props: ElasticInputProps) {
       applyNewValue(newValue, newCursorPos, (newTokens, newAst) => {
         if (afterAccept) {
           afterAccept(newValue, newAst);
-        } else {
+        } else if (isInternalNode(document.activeElement)) {
           updateSuggestionsFromTokens(newTokens, newCursorPos);
         }
       });
@@ -1432,11 +1432,12 @@ export function ElasticInput(props: ElasticInputProps) {
       } else if (shouldSubmit) {
         setSheetOpen(false);
         if (onSearch) onSearch(newValue, newAst, triggerEvent);
-      } else {
+      } else if (isInternalNode(document.activeElement)) {
+        // A frame has passed: after a blur in it the list stays closed
         updateSuggestionsFromTokens(newTokens, newCursorPos);
       }
     });
-  }, [applyNewValue, updateSuggestionsFromTokens, onSearch, onAcceptSuggestion, trailingSpaceOnAccept]);
+  }, [applyNewValue, updateSuggestionsFromTokens, onSearch, onAcceptSuggestion, trailingSpaceOnAccept, isInternalNode]);
 
   // Stable, so the memoized suggestion rows skip re-rendering on a selection change
   const acceptFromDropdown = React.useCallback((suggestion: Suggestion, e: React.MouseEvent) => {

@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as React from 'react';
 import { ElasticInput } from '../../components/ElasticInput';
-import { FieldConfig, SuggestionItem, DropdownOpenContext } from '../../types';
+import { ElasticInputAPI, FieldConfig, SuggestionItem, DropdownOpenContext } from '../../types';
 import { ASTNode } from '../../parser/ast';
 import { findNodeAtOffset, setCaretCharOffset } from '../../utils/cursorUtils';
 import { renderInto, cleanup } from './renderHelper';
@@ -260,6 +260,32 @@ describe('ElasticInput browser tests', () => {
 
       // Wait and verify dropdown stays closed
       await new Promise(r => setTimeout(r, 500));
+      expect(dropdownVisible()).toBe(false);
+    });
+
+    it('a blur in the same frame as an accept leaves the list closed', async () => {
+      // The accept shows the next list a frame later; the two tests above reach
+      // their blur before or after that frame, as the engine's timing has it
+      const handle: { api: ElasticInputAPI | null } = { api: null };
+      renderInto(
+        React.createElement(ElasticInput, {
+          fields: FIELDS,
+          fetchSuggestions: mockFetchSuggestions,
+          dropdown: { open: 'always' as const },
+          inputRef: (a: ElasticInputAPI) => { handle.api = a; },
+        }),
+      );
+      const editorEl = document.querySelector(EDITOR) as HTMLElement;
+      const editor = page.elementLocator(editorEl);
+      await editor.click();
+      await userEvent.type(editor, 'stat');
+      expect(await waitFor(dropdownVisible)).toBe(true);
+      await userEvent.keyboard('{ArrowDown}');
+
+      expect(handle.api!.acceptSuggestion()).toBe(true);
+      handle.api!.blur();
+      expect(editorText()).toBe('status:');
+      await new Promise(r => setTimeout(r, 400));
       expect(dropdownVisible()).toBe(false);
     });
   });

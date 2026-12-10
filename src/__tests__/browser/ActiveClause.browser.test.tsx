@@ -8,7 +8,7 @@ import * as React from 'react';
 import { ElasticInput } from '../../components/ElasticInput';
 import { ElasticInputAPI, ElasticInputProps, FieldConfig } from '../../types';
 import { renderInto, cleanup } from './renderHelper';
-import { waitFor, pause, qa, browserName } from './helpers';
+import { waitFor, pause, qa } from './helpers';
 
 afterEach(cleanup);
 
@@ -103,8 +103,7 @@ describe('active clause', () => {
     expect(getComputedStyle(open).backgroundColor).toBe('rgba(0, 0, 0, 0)');
     expect(getComputedStyle(open).fontWeight).toBe('400');
     expect(getComputedStyle(john).fontWeight).toBe('400');
-    // The caret a refocus returns to is still where it was. WebKit drops the
-    // selection of an editor that a script blurs.
-    expect(api.getSelection()).toEqual(browserName === 'webkit' ? null : { start: 6, end: 6 });
+    // The caret a refocus returns to is still where it was
+    expect(api.getSelection()).toEqual({ start: 6, end: 6 });
   });
 });

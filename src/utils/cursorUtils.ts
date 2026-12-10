@@ -63,6 +63,19 @@ export function getSelectionCharRange(element: HTMLElement): { start: number; en
   return { start, end };
 }
 
+/** Who is told of each selection set on an element through the two setters below. */
+const selectionWatchers = new WeakMap<HTMLElement, (start: number, end: number) => void>();
+
+/**
+ * Has `fn` called with every selection the setters below make on `element`
+ * (null to stop). The editor remembers its selection this way, as it is set
+ * and not an event later (useSelectionMemory).
+ */
+export function watchSelectionSets(element: HTMLElement, fn: ((start: number, end: number) => void) | null): void {
+  if (fn) selectionWatchers.set(element, fn);
+  else selectionWatchers.delete(element);
+}
+
 export function setCaretCharOffset(element: HTMLElement, offset: number): void {
   const sel = window.getSelection();
   if (!sel) return;
@@ -75,6 +88,7 @@ export function setCaretCharOffset(element: HTMLElement, offset: number): void {
   range.collapse(true);
   sel.removeAllRanges();
   sel.addRange(range);
+  selectionWatchers.get(element)?.(offset, offset);
 }
 
 /**
@@ -95,14 +109,14 @@ export function setSelectionCharRange(element: HTMLElement, start: number, end: 
 
   if (backward) {
     sel.setBaseAndExtent(endResult.node, endResult.offset, startResult.node, startResult.offset);
-    return;
+  } else {
+    const range = document.createRange();
+    range.setStart(startResult.node, startResult.offset);
+    range.setEnd(endResult.node, endResult.offset);
+    sel.removeAllRanges();
+    sel.addRange(range);
   }
-
-  const range = document.createRange();
-  range.setStart(startResult.node, startResult.offset);
-  range.setEnd(endResult.node, endResult.offset);
-  sel.removeAllRanges();
-  sel.addRange(range);
+  selectionWatchers.get(element)?.(start, end);
 }
 
 /**

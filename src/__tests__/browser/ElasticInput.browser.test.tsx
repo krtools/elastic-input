@@ -6,7 +6,7 @@ import { FieldConfig, SuggestionItem, DropdownOpenContext } from '../../types';
 import { ASTNode } from '../../parser/ast';
 import { findNodeAtOffset, setCaretCharOffset } from '../../utils/cursorUtils';
 import { renderInto, cleanup } from './renderHelper';
-import { waitFor, browserName } from './helpers';
+import { waitFor } from './helpers';
 
 afterEach(cleanup);
 
@@ -113,9 +113,7 @@ describe('ElasticInput browser tests', () => {
   });
 
   describe('Tab with transient blur', () => {
-    // Not in WebKit: a scripted blur drops the selection there and the focus
-    // that follows puts the caret at the start, so the list is the one for the start
-    it.skipIf(browserName === 'webkit')('Tab still shows suggestions even if a blur/refocus happens after keyup', async () => {
+    it('Tab still shows suggestions even if a blur/refocus happens after keyup', async () => {
       renderInto(
         React.createElement(ElasticInput, {
           fields: FIELDS,

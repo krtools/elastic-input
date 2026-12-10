@@ -51,6 +51,7 @@ import { resolveHomeEndKey } from '../utils/homeEndKeys';
 import { getVisibleViewport, SHEET_MEDIA_QUERY } from '../utils/viewport';
 import { useBodyPortal } from '../utils/useBodyPortal';
 import { useReposition } from '../utils/useReposition';
+import { useSelectionMemory } from '../utils/useSelectionMemory';
 
 // ---------------------------------------------------------------------------
 // DatePickerPortal — small portal wrapper for the date picker
@@ -425,6 +426,8 @@ export function ElasticInput(props: ElasticInputProps) {
   // Ref mirror of the datePickerEl state, for synchronous access in the blur guard
   const datePickerElRef = React.useRef<HTMLDivElement | null>(null);
   const currentValueRef = React.useRef(value || defaultValue || '');
+  // The selection a blur would lose in WebKit, for getSelection() and the next focus
+  const selectionMemory = useSelectionMemory(editorRef, currentValueRef);
   const externalErrorsRef = React.useRef<ExternalErrors | null>(null);
   const debounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const isComposingRef = React.useRef(false);
@@ -1542,7 +1545,10 @@ export function ElasticInput(props: ElasticInputProps) {
         getSelection: () => {
           const editor = editorRef.current;
           const sel = window.getSelection();
-          if (!editor || !sel || sel.rangeCount === 0) return null;
+          if (!editor || !sel) return null;
+          // No selection on the page: WebKit drops a blurred editor's. The one it
+          // had is still the one a focus returns to.
+          if (sel.rangeCount === 0) return document.activeElement === editor ? null : selectionMemory.recall();
           // A selection elsewhere on the page is not ours to report
           const range = sel.getRangeAt(0);
           if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
@@ -1621,7 +1627,7 @@ export function ElasticInput(props: ElasticInputProps) {
     };
     apiRef.current = api; // the bar's menu actions use it too
     if (inputRef) inputRef(api);
-  }, [inputRef, processInput, acceptSuggestion, closeDropdown, requestSuggestions, onSearch, onValidationChange, recordUndoEntry, isInternalNode, lineNormalize]);
+  }, [inputRef, processInput, acceptSuggestion, closeDropdown, requestSuggestions, onSearch, onValidationChange, recordUndoEntry, isInternalNode, lineNormalize, selectionMemory]);
 
   // Process initial value
   React.useEffect(() => {
@@ -2558,6 +2564,7 @@ export function ElasticInput(props: ElasticInputProps) {
       onFocusProp?.();
     }
     if (e.target !== editorRef.current) return;
+    selectionMemory.restore();
     // Focus right after a Tab keydown, with no pointerdown since = Tab/Shift+Tab
     const selectAll = selectAllOnTabFocus && fromOutside &&
       Date.now() - lastTabKeyRef.current < 300 &&
@@ -2586,7 +2593,7 @@ export function ElasticInput(props: ElasticInputProps) {
       triggerSuggestionsFromNavigation(toks, offset, undefined, { source: 'focus' });
     });
     rafIdsRef.current.add(id);
-  }, [isInternalNode, triggerSuggestionsFromNavigation, onFocusProp, selectAllOnTabFocus, closeDropdown]);
+  }, [isInternalNode, triggerSuggestionsFromNavigation, onFocusProp, selectAllOnTabFocus, closeDropdown, selectionMemory]);
 
   const handleBlur = React.useCallback((e: React.FocusEvent) => {
     // Focus moving to another part of the component (a slot button, the
@@ -2898,6 +2905,7 @@ export function ElasticInput(props: ElasticInputProps) {
       className={cx('ei-container', className, classNames?.container)}
       onFocus={handleFocus}
       onBlur={handleBlur}
+      onMouseDownCapture={selectionMemory.press}
     >
       {prefixContent != null && prefixContent !== false ? (
         <div

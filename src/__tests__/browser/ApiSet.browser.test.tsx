@@ -10,7 +10,7 @@ import { ElasticInput } from '../../components/ElasticInput';
 import { ElasticInputAPI, ElasticInputProps, FieldConfig } from '../../types';
 import { getSelectionCharRange } from '../../utils/cursorUtils';
 import { renderInto, cleanup } from './renderHelper';
-import { waitFor, pause, browserName } from './helpers';
+import { waitFor, pause, pointAt } from './helpers';
 
 afterEach(cleanup);
 
@@ -214,10 +214,102 @@ describe('api.getSelection', () => {
       handle.api!.setSelection(7, 13);
       button.focus();
       expect(document.activeElement).not.toBe(editorEl);
-      // WebKit drops an editor's selection when a script takes the focus away
-      expect(handle.api!.getSelection()).toEqual(browserName === 'webkit' ? null : { start: 7, end: 13 });
+      expect(handle.api!.getSelection()).toEqual({ start: 7, end: 13 });
     } finally {
       button.remove();
     }
+  });
+});
+
+// WebKit drops the selection of an editor that loses the focus and starts a
+// scripted or keyboard focus at offset 0; the editor remembers it (§10.3)
+describe('the selection across a blur', () => {
+  /** The editor between two buttons, holding `status:active more` with `active` selected. */
+  async function selected(props: Partial<ElasticInputProps> = {}) {
+    const handle: { api: ElasticInputAPI | null } = { api: null };
+    renderInto(React.createElement('div', null,
+      React.createElement('button', { id: 'before' }, 'before'),
+      React.createElement(ElasticInput, {
+        fields: FIELDS, defaultValue: 'status:active more', dropdown: { open: 'never' }, ...props,
+        inputRef: (a: ElasticInputAPI) => { handle.api = a; },
+      }),
+      React.createElement('button', { id: 'after' }, 'after'),
+    ));
+    const editorEl = document.querySelector('.ei-editor') as HTMLElement;
+    await page.elementLocator(editorEl).click();
+    await pause(100);
+    handle.api!.setSelection(7, 13);
+    await pause(100);
+    return { api: handle.api!, editorEl };
+  }
+
+  it('is still reported after api.blur(), and api.focus() returns to it', async () => {
+    const { api, editorEl } = await selected();
+    api.blur();
+    await pause(100);
+    expect(document.activeElement).not.toBe(editorEl);
+    expect(api.getSelection()).toEqual({ start: 7, end: 13 });
+    api.focus();
+    await pause(100);
+    expect(document.activeElement).toBe(editorEl);
+    expect(api.getSelection()).toEqual({ start: 7, end: 13 });
+    expect(getSelectionCharRange(editorEl)).toEqual({ start: 7, end: 13 });
+  });
+
+  it('a selection made by the keyboard is remembered too', async () => {
+    const { api } = await selected();
+    await userEvent.keyboard('{ArrowRight}{Shift>}{ArrowRight}{ArrowRight}{/Shift}'); // caret at 13, then 13-15
+    await pause(100);
+    expect(api.getSelection()).toEqual({ start: 13, end: 15 });
+    api.blur();
+    await pause(100);
+    expect(api.getSelection()).toEqual({ start: 13, end: 15 });
+    api.focus();
+    await pause(100);
+    expect(api.getSelection()).toEqual({ start: 13, end: 15 });
+  });
+
+  it('Tab away and Shift+Tab back returns to it', async () => {
+    const { api, editorEl } = await selected();
+    await userEvent.keyboard('{Tab}');
+    await pause(100);
+    expect(document.activeElement?.id).toBe('after');
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    await pause(150);
+    expect(document.activeElement).toBe(editorEl);
+    expect(api.getSelection()).toEqual({ start: 7, end: 13 });
+  });
+
+  it('a click puts the caret where it lands, not back where it was', async () => {
+    const { api, editorEl } = await selected();
+    api.blur();
+    await pause(100);
+    const p = pointAt(editorEl, 16); // in "more"
+    const e = editorEl.getBoundingClientRect();
+    await userEvent.click(editorEl, { position: { x: p.x - e.left, y: p.y - e.top } });
+    await pause(150);
+    expect(api.getSelection()).toEqual({ start: 16, end: 16 });
+  });
+
+  it('is not given back to a text that changed while the editor was blurred', async () => {
+    const { api } = await selected();
+    api.blur();
+    await pause(100);
+    api.setValue('something else entirely');
+    await pause(100);
+    expect(api.getSelection()).not.toEqual({ start: 7, end: 13 });
+    api.focus();
+    await pause(100);
+    const sel = api.getSelection()!;
+    expect(sel.start).toBe(sel.end); // a caret, wherever the browser puts it
+  });
+
+  it('selectAllOnTabFocus still selects everything on a Tab in', async () => {
+    const { api } = await selected({ features: { selectAllOnTabFocus: true } });
+    await userEvent.keyboard('{Tab}');
+    await pause(100);
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    await pause(200);
+    expect(api.getSelection()).toEqual({ start: 0, end: 18 });
   });
 });

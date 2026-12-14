@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **Tab between values can stop at the end of the text** — With `valueNavigation: { end: true }`, Tab from the last value puts the caret at the end, adding the space the next term needs when it is missing; the next Tab leaves the input.
+
+### Demo
+
+- **End-of-text Tab stop** — The Features group gains a toggle for the new `end` option.
+
 ## 0.28.0 — 2026-12-14
 
 ### Features

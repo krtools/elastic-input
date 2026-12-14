@@ -131,3 +131,84 @@ describe('value navigation', () => {
     expect(document.activeElement?.id).toBe('after');
   });
 });
+
+describe('value navigation: the end of the text as a stop (end)', () => {
+  const END = { features: { valueNavigation: { end: true } } };
+  const caret = (api: () => ElasticInputAPI) => api().getSelection();
+
+  it('Tab from the last value goes to the end of the text, and the next Tab leaves', async () => {
+    const { api, editorEl } = await setup(EXAMPLE, 0, END);
+    for (let i = 0; i < 4; i++) await tab();
+    expect(selected()).toBe('value3a value3b');
+    await tab();
+    expect(document.activeElement).toBe(editorEl);
+    expect(caret(api)).toEqual({ start: EXAMPLE.length, end: EXAMPLE.length });
+    expect(api().getValue()).toBe(EXAMPLE);
+    await tab();
+    expect(document.activeElement?.id).toBe('after');
+  });
+
+  it('a missing space is added, as one undo entry', async () => {
+    const text = 'filter1:value1 filter2:value2';
+    const changes: string[] = [];
+    const { api, editorEl } = await setup(text, 0, { ...END, onChange: v => { changes.push(v); } });
+    await tab();
+    await tab();
+    expect(selected()).toBe('value2');
+    changes.length = 0;
+    await tab();
+    expect(document.activeElement).toBe(editorEl);
+    expect(api().getValue()).toBe(text + ' ');
+    expect(changes).toEqual([text + ' ']);
+    expect(caret(api)).toEqual({ start: text.length + 1, end: text.length + 1 });
+    await userEvent.keyboard('{Control>}z{/Control}');
+    expect(await waitFor(() => api().getValue() === text)).toBe(true);
+  });
+
+  it('a caret right after a typed last value steps to the end first', async () => {
+    const { api, editorEl } = await setup('filter1:value1', 14, END);
+    await tab();
+    expect(document.activeElement).toBe(editorEl);
+    expect(api().getValue()).toBe('filter1:value1 ');
+    await tab();
+    expect(document.activeElement?.id).toBe('after');
+  });
+
+  it('nothing is highlighted at the end, so the next Tab leaves', async () => {
+    await setup('is_vip:true', 0, { ...END, dropdown: { open: 'always', autoSelect: true } });
+    await tab();
+    await tab();
+    expect(await waitFor(() => items().length > 0)).toBe(true);
+    expect(items().some(el => (el.textContent ?? '').startsWith('filter1'))).toBe(true); // the list for a new term
+    expect(highlighted()).toBeNull();
+    await tab();
+    expect(document.activeElement?.id).toBe('after');
+  });
+
+  it('a blur in the same frame as the step to the end leaves the list closed', async () => {
+    // The list for the end is shown a frame after the space is added
+    const { api, editorEl } = await setup('is_vip:true', 0, { ...END, dropdown: { open: 'always' } });
+    await tab();
+    editorEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    api().blur();
+    expect(api().getValue()).toBe('is_vip:true ');
+    await pause(300);
+    expect(items()).toHaveLength(0);
+  });
+
+  it('Shift+Tab from the end selects the last value', async () => {
+    await setup('filter1:value1 filter2:value2', 0, END);
+    for (let i = 0; i < 3; i++) await tab();
+    await shiftTab();
+    expect(selected()).toBe('value2');
+  });
+
+  it('an unclosed quote has no end to go to: Tab leaves', async () => {
+    const { api } = await setup('name:"jon', 0, END);
+    await tab();
+    expect(selected()).toBe('jon');
+    await tab();
+    expect(document.activeElement?.id).toBe('after');
+    expect(api().getValue()).toBe('name:"jon');
+  });
+});

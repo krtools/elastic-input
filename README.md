@@ -515,7 +515,7 @@ Provide dynamic suggestions for field values. Called for all non-boolean field v
 | Key | Context | Behavior |
 |-----|---------|----------|
 | Tab | Dropdown open | Accept suggestion; append space if completing a value/search/history at end of input |
-| Tab / Shift+Tab | `features.valueNavigation` | Select the next / previous value and show its field's choices; leave the input at either end |
+| Tab / Shift+Tab | `features.valueNavigation` | Select the next / previous value and show its field's choices; leave the input at either end (with `end: true`, Tab stops at the end of the text first) |
 | Enter | Dropdown open (field value) | Accept value and submit search |
 | Enter | Dropdown open (other) | Accept suggestion without submitting |
 | Enter | No dropdown | Submit search |

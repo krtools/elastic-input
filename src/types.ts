@@ -437,6 +437,10 @@ export interface ValueNavigationOptions {
   select?: 'value' | 'whole';
   /** Adjacent bare terms (`standalone value`) count as one value. @default false */
   contiguousTerms?: boolean;
+  /** The end of the text is a stop: Tab from the last value puts the caret there, adding the
+   *  space that separates the next term when it is missing, and the next Tab leaves the input.
+   *  Off, Tab from the last value leaves the input. @default false */
+  end?: boolean;
 }
 
 export interface FeaturesConfig {

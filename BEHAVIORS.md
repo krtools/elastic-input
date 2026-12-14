@@ -2033,7 +2033,7 @@ The active stop index resets to -1 on any typing input, so the next Ctrl+Alt+Arr
 
 ## 14. Value Navigation (Tab)
 
-When `features.valueNavigation` is enabled, **Tab** selects the next value and **Shift+Tab** the previous one. At either end the key is left to the browser, which moves focus out of the input, so there is no keyboard trap. `true`, or a `ValueNavigationOptions` object with `select` and `contiguousTerms`. Phones have no Tab key.
+When `features.valueNavigation` is enabled, **Tab** selects the next value and **Shift+Tab** the previous one. At either end the key is left to the browser, which moves focus out of the input, so there is no keyboard trap. `true`, or a `ValueNavigationOptions` object with `select`, `contiguousTerms` and `end` (§14.5). Phones have no Tab key.
 
 ### 14.1 Value Stops
 
@@ -2062,7 +2062,7 @@ When `features.valueNavigation` is enabled, **Tab** selects the next value and *
 - **Tab** takes the first stop ending after the selection end; **Shift+Tab** the last stop starting before the selection start. An exactly selected stop is skipped, so the key moves on from it.
 - A caret inside a value selects that value first, in either direction; the next press moves on.
 - A selection holding whole stops (select all, a drag) goes to its first stop on Tab and its last on Shift+Tab — without this, `selectAllOnTabFocus` would tab straight back out.
-- Nothing that way → `null`: the key is not prevented and focus leaves in the Shift key's direction.
+- Nothing that way → `null`: the key is not prevented and focus leaves in the Shift key's direction (Tab first goes to the end of the text when `end` is on, §14.5).
 
 - **Tests:** `valueNavigation.test.ts` → "findValueStop" suite (6): "Shift+Tab from the end walks back through the values, then has nowhere to go", "Tab from the start walks forward, then has nowhere to go", "a caret inside a value selects that value first, in either direction", "a selection holding stops goes to its first or last one", "lands on a zero-width stop and moves on from it", "returns null without stops"
 
@@ -2080,6 +2080,19 @@ The stop is selected, scrolled into view, and suggestions are requested as a nav
 With the dropdown open, Tab accepts a highlighted suggestion first (§7.10). `onTab` takes over entirely when given. The guard that holds Tab while a completion may still arrive still runs before navigation; Shift+Tab is never held. Plain mode and an unparseable query have no stops, so Tab leaves the input as before. Clause navigation (§13) is unaffected.
 
 - **Tests:** `ValueNavigation.browser.test.tsx` → "Shift+Tab walks back through the values, then leaves the input backwards", "Tab walks forward through the values, then leaves the input forwards", "a landing opens the field's full list with nothing highlighted; arrows then Tab take a row", "typing after a landing replaces the value", "'whole' selects quotes and modifiers, and a multi-token stop opens no list", "contiguousTerms lands on a run of bare terms as one value", "a whole-query selection goes to the first value on Tab", "onTab takes precedence", "is off by default: Tab leaves the input"; `autoSelect.test.ts` → "a value-navigation landing never pre-highlights, whatever the setting"
+
+### 14.5 The End of the Text (`end`)
+
+With `valueNavigation: { end: true }` (default `false`), the end of the text is a stop: the place to type the next term. `findEndStop(text, selStart, selEnd, lexerOptions)` gives it when Tab has no value ahead.
+
+- **Tab** with no value ahead puts the caret at the end of the text. A text that does not end in whitespace gets one space added first, as one edit and one undo entry (`onChange` fires), whatever `trailingSpaceOnAccept` says. The result is the same whether or not the space was there, so the user does not have to know.
+- From an **empty end** (a collapsed caret with only whitespace after it and whitespace, or nothing, before it) Tab is left to the browser and focus leaves, so there is still no keyboard trap. A caret right after a hand-typed last value (`b:2|`) is not there yet: the first Tab steps to the end, the second leaves.
+- The landing requests suggestions as the others do (`source: 'valueNavigation'`): the list for a new term may open, with nothing pre-highlighted, so the next Tab leaves instead of accepting a row. After an added space the list is shown a frame later, and only if the editor still has focus and the same text.
+- **Shift+Tab** from the end selects the last value (§14.2). There is no such stop going backwards: Shift+Tab from the first value leaves.
+- A text ending in an unclosed quote, regex or range has no end to go to, since the space would become part of that value: Tab leaves as with `end` off. An unclosed group still has one.
+- Plain mode is unaffected.
+
+- **Tests:** `valueNavigation.test.ts` → "findEndStop" suite (5): "goes to the end of the text, adding the space when it is missing", "uses the space that is already there", "returns null from an empty end, so focus leaves", "returns null when an unclosed quote, regex or range would take the space", "an unclosed group still has an end"; `ValueNavigation.browser.test.tsx` → "the end of the text as a stop (end)" suite (7): "Tab from the last value goes to the end of the text, and the next Tab leaves", "a missing space is added, as one undo entry", "a caret right after a typed last value steps to the end first", "nothing is highlighted at the end, so the next Tab leaves", "a blur in the same frame as the step to the end leaves the list closed", "Shift+Tab from the end selects the last value", "an unclosed quote has no end to go to: Tab leaves"
 
 ---
 

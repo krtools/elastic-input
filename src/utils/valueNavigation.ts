@@ -1,4 +1,6 @@
 import { ASTNode } from '../parser/ast';
+import { Lexer, LexerOptions } from '../lexer/Lexer';
+import { TokenType } from '../lexer/tokens';
 import { ValueNavigationOptions } from '../types';
 export type { ValueNavigationOptions };
 
@@ -136,4 +138,19 @@ export function findValueStop(stops: ValueStop[], selStart: number, selEnd: numb
     if (stops[i].start < selStart && !isSelected(stops[i])) return stops[i];
   }
   return null;
+}
+
+/**
+ * The `end` stop: where a Tab with no value ahead goes. The end of the text,
+ * with the space that separates the next term added when missing. Null when
+ * the caret is already at an empty end, so focus leaves, or when the text
+ * ends in an unclosed quote, regex or range, which would take the space into
+ * itself.
+ */
+export function findEndStop(text: string, selStart: number, selEnd: number, lexerOptions?: LexerOptions): { value: string; caret: number } | null {
+  const atEnd = selStart === selEnd && !/\S/.test(text.slice(selEnd)) && (selEnd === 0 || /\s/.test(text[selEnd - 1]));
+  if (atEnd) return null;
+  const value = /\s$/.test(text) ? text : text + ' ';
+  const tokens = new Lexer(value, lexerOptions).tokenize();
+  return tokens[tokens.length - 1].type === TokenType.WHITESPACE ? { value, caret: value.length } : null;
 }

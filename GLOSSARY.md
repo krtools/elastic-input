@@ -73,6 +73,7 @@ Common terminology for discussing the ElasticInput component. Use these terms fo
 | **clause** | An operand of a boolean expression at its own level — a field:value, a `(…)` group, a `NOT …`, a field group, a range, a bare term — as clause navigation, triple-click and expand-selection see it (`getClauseRangeAtOffset`) |
 | **word** | A run of characters that are neither whitespace nor query syntax, as double-click selection sees it (`getWordRangeAt`): "status:active" is two words |
 | **value stop** | One of the query's values as Tab navigation sees it (`collectValueStops`, §14): a field's value, a bare term (or a run of them), the contents of `field:(…)`, a range bound, a `#`/`!` reference, a regex pattern — never a clause or a field name. Carries `inner` (the value text) and `outer` (with its quotes, parens, brackets and modifiers) |
+| **end stop** | The end of the text as a Tab stop (`valueNavigation.end`, §14.5): the caret after the last whitespace, where the next term is typed. Tab adds the space when it is missing |
 | **range drag** |
  The drag that extends a double- or triple-click selection by words or clauses (`startRangeDrag`): the clicked unit stays selected and the selection grows to the unit under the pointer |
 | **active clause** (filter clause) | The innermost *filter* the caret is in — a field:value, a `field:(…)` group with its bare terms, a range, a top-level bare term — never the enclosing `(…)` group; its spans carry `ei-clause--active` (and `classNames.activeClause`) for a stylesheet to style (§9.5.7) |

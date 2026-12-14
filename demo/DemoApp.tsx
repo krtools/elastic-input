@@ -466,6 +466,7 @@ export function DemoApp() {
   const [historySearchEnabled, setHistorySearchEnabled] = React.useState(true);
   const [clauseNavigation, setClauseNavigation] = React.useState(true);
   const [valueNav, setValueNav] = React.useState<'off' | 'value' | 'whole' | 'terms'>('value');
+  const [valueNavEnd, setValueNavEnd] = React.useState(false);
   const [selectAllOnTabFocus, setSelectAllOnTabFocus] = React.useState(false);
 
   // Selection options
@@ -758,7 +759,7 @@ export function DemoApp() {
                     savedSearches: savedSearchesEnabled,
                     historySearch: historySearchEnabled,
                     clauseNavigation,
-                    valueNavigation: valueNav === 'off' ? false : { select: valueNav === 'whole' ? 'whole' : 'value', contiguousTerms: valueNav === 'terms' },
+                    valueNavigation: valueNav === 'off' ? false : { select: valueNav === 'whole' ? 'whole' : 'value', contiguousTerms: valueNav === 'terms', end: valueNavEnd },
                     selectAllOnTabFocus,
                     formatQuery: true,
                   }}
@@ -1121,6 +1122,7 @@ export function DemoApp() {
                 onChange={setValueNav}
                 theme={theme}
               />
+              <OptionToggle label="Tab stops at the end of the text" checked={valueNavEnd} onChange={setValueNavEnd} theme={theme} />
               <OptionToggle label="Select all on tab focus" checked={selectAllOnTabFocus} onChange={setSelectAllOnTabFocus} theme={theme} />
             </OptionGroup>
 

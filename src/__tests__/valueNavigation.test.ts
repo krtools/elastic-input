@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Lexer } from '../lexer/Lexer';
 import { Parser } from '../parser/Parser';
-import { collectValueStops, findValueStop, ValueNavigationOptions, ValueStop } from '../utils/valueNavigation';
+import { collectValueStops, findEndStop, findValueStop, ValueNavigationOptions, ValueStop } from '../utils/valueNavigation';
 
 /**
  * Value stops for Tab / Shift+Tab between values (§14): which spans count as
@@ -113,5 +113,35 @@ describe('findValueStop', () => {
 
   it('returns null without stops', () => {
     expect(findValueStop([], 0, 0, 'forward')).toBeNull();
+  });
+});
+
+describe('findEndStop', () => {
+  it('goes to the end of the text, adding the space when it is missing', () => {
+    expect(findEndStop('a:1 b:2', 6, 7)).toEqual({ value: 'a:1 b:2 ', caret: 8 }); // the last value selected
+    expect(findEndStop('a:1 b:2', 7, 7)).toEqual({ value: 'a:1 b:2 ', caret: 8 }); // the caret right after it
+  });
+
+  it('uses the space that is already there', () => {
+    expect(findEndStop('a:1 b:2 ', 6, 7)).toEqual({ value: 'a:1 b:2 ', caret: 8 });
+    expect(findEndStop('a:1 b:2\n', 7, 7)).toEqual({ value: 'a:1 b:2\n', caret: 8 });
+  });
+
+  it('returns null from an empty end, so focus leaves', () => {
+    expect(findEndStop('a:1 b:2 ', 8, 8)).toBeNull();
+    expect(findEndStop('a:1   ', 5, 5)).toBeNull(); // anywhere in the trailing whitespace
+    expect(findEndStop('', 0, 0)).toBeNull();
+    expect(findEndStop('  ', 0, 0)).toBeNull();
+  });
+
+  it('returns null when an unclosed quote, regex or range would take the space', () => {
+    expect(findEndStop('a:"foo', 3, 6)).toBeNull();
+    expect(findEndStop('a:"foo ', 3, 6)).toBeNull();
+    expect(findEndStop('a:/re', 5, 5)).toBeNull();
+    expect(findEndStop('a:[1 TO', 7, 7)).toBeNull();
+  });
+
+  it('an unclosed group still has an end', () => {
+    expect(findEndStop('a:(x y', 6, 6)).toEqual({ value: 'a:(x y ', caret: 7 });
   });
 });

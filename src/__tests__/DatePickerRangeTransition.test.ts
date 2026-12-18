@@ -164,6 +164,15 @@ describe('Date picker range → single transition', () => {
       expect(init!.mode).toBe('single');
       expect(init!.start!.getFullYear()).toBe(2024);
     });
+
+    it('falls back to built-in parser when custom returns undefined or an Invalid Date', () => {
+      const result = getResult('created:2024-06-15');
+      for (const custom of [() => undefined, () => new Date('nope')]) {
+        const init = computeDatePickerInit(result.context, custom);
+        expect(init!.start!.getFullYear()).toBe(2024);
+        expect(init!.start!.getDate()).toBe(15);
+      }
+    });
   });
 
   describe('single date highlight on reopen', () => {

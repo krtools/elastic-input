@@ -129,7 +129,7 @@ Implicit AND is supported — `status:active level:ERROR` is equivalent to `stat
 | `onTab` | `(context) => TabActionResult` | — | Override Tab key behavior (accept/blur/submit) |
 | `onAcceptSuggestion` | `(context) => boolean \| void` | — | Called before a suggestion is inserted; return `false` to make the edit yourself |
 | `validateValue` | `(ctx) => ValidateReturn` | — | Custom validation for all value types |
-| `parseDate` | `(value: string) => Date \| null` | — | Custom date parser for validation and date picker init |
+| `parseDate` | `(value: string) => Date \| null \| undefined` | — | Custom date parser. When given it decides alone which date values are valid (date math like `now-7d` aside), so it must accept every format you allow, including the `YYYY-MM-DD` the calendar inserts |
 | `plainModeLength` | `number` | — | Character count at which highlighting, autocomplete, and validation are disabled for performance (`0` = always plain) |
 | `interceptPaste` | `(text, event) => string \| null \| Promise<…>` | — | Transform or cancel pasted text before insertion; supports async |
 
@@ -693,11 +693,13 @@ import { normalizeTypographicChars, validateDate, findMatchingParen, atTermBound
 // Smart quotes, dashes, NBSP, fullwidth chars → ASCII (applied to every paste)
 normalizeTypographicChars('status:“active” — now');   // 'status:"active" - now'
 
-// The date check the Validator uses: ranges, rounding, your parseDate, built-in formats
+// The date check the Validator uses: ranges, date math, then your parseDate or the built-in formats
 validateDate('now-1d/d');                       // null (valid)
 validateDate('[2024-01-01 TO now]');            // null
 validateDate('yesterday');                      // '"yesterday" is not a valid date. …'
 validateDate('yesterday', myParseDate);         // null if myParseDate accepts it
+validateDate('2024-02-31');                     // an error: no such day
+validateDate('2024-01-15', myParseDate);        // an error unless myParseDate accepts it: a parser decides alone
 
 // Paren pairing at a caret offset (IDE rules: char before the caret wins)
 findMatchingParen(new Lexer('(a OR b)').tokenize(), 1);  // { openStart: 0, closeStart: 7 }

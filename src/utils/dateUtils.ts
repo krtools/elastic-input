@@ -7,7 +7,30 @@ const DATE_FORMATS = [
   /^now[+-]\d+[dhms](\/[dhms])?$/i,          // now-7d, now+1h, now-1d/d
 ];
 
+/** A real date object: not null or undefined, and not an Invalid Date. */
+export function isRealDate(date: unknown): date is Date {
+  return !!date && typeof (date as Date).getTime === 'function' && !isNaN((date as Date).getTime());
+}
+
+/** True when the numbers name a day that exists. */
+function isCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+}
+
+/** The year, month and day of a value in one of the numeric shapes; `NN/NN/NNNN` reads month first. */
+function numericDate(value: string): [number, number, number] | null {
+  const ymd = value.match(/^(\d{4})-(\d{2})-(\d{2})(?=$|T)/) || value.match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+  if (ymd) return [+ymd[1], +ymd[2], +ymd[3]];
+  const mdy = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return mdy ? [+mdy[3], +mdy[1], +mdy[2]] : null;
+}
+
 export function isValidDateString(value: string): boolean {
+  // A numeric date is judged by its numbers: Date.parse would roll 02/31 over into March
+  const date = numericDate(value);
+  if (date && !isCalendarDate(date[0], date[1], date[2])) return false;
   for (const fmt of DATE_FORMATS) {
     if (fmt.test(value)) return true;
   }

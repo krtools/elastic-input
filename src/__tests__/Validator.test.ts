@@ -144,6 +144,49 @@ describe('Validator', () => {
     expect(new Validator(FIELDS).validate(ast, undefined, customParseDate)).toHaveLength(0);
   });
 
+  it('flags a date in a built-in shape that does not exist', () => {
+    for (const bad of ['23/33/2022', '2022-13-45', '2022-02-31', '2022/04/31', '2023-02-29', '2022-02-31T10:00:00Z']) {
+      const errors = validate(`created:${bad}`);
+      expect(errors.map(e => e.message), bad).toEqual([`"${bad}" is not a valid date. Use YYYY-MM-DD, relative (now-7d), or ISO 8601.`]);
+    }
+    for (const good of ['12/25/2022', '2024-02-29', '2022/04/30', '2022-02-28T10:00:00Z']) {
+      expect(validate(`created:${good}`), good).toHaveLength(0);
+    }
+    expect(validate('created:[2022-02-30 TO 2022-03-01]').map(e => e.message)).toEqual([
+      'Range start: "2022-02-30" is not a valid date. Use YYYY-MM-DD, relative (now-7d), or ISO 8601.',
+    ]);
+  });
+
+  const withParser = (input: string, parseDate: (v: string) => Date | null | undefined) =>
+    new Validator(FIELDS).validate(new Parser(new Lexer(input).tokenize()).parse(), undefined, parseDate);
+
+  it('a custom parseDate decides alone: its null rejects what the built-in check accepts', () => {
+    // An app whose dates are DD/MM/YYYY only
+    const dayFirst = (v: string) => {
+      const m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (!m || +m[2] > 12 || +m[1] > 31) return null;
+      return new Date(+m[3], +m[2] - 1, +m[1]);
+    };
+    expect(withParser('created:25/12/2022', dayFirst)).toHaveLength(0);
+    expect(withParser('created:12/25/2022', dayFirst).map(e => e.message)).toEqual(['"12/25/2022" is not a valid date.']);
+    expect(withParser('created:2024-01-15', dayFirst).map(e => e.message)).toEqual(['"2024-01-15" is not a valid date.']);
+    expect(withParser('created:[25/12/2022 TO 2024-01-15]', dayFirst).map(e => e.message)).toEqual(['Range end: "2024-01-15" is not a valid date.']);
+    expect(withParser('created:(25/12/2022 OR 2024-01-15)', dayFirst)).toHaveLength(1);
+  });
+
+  it('date math and a lone * stay valid with a custom parseDate', () => {
+    const none = () => null;
+    for (const ok of ['now', 'now-7d', 'now/d', 'now-1d/d', '[now-7d TO now]', '*', '[* TO now]']) {
+      expect(withParser(`created:${ok}`, none), ok).toHaveLength(0);
+    }
+  });
+
+  it('undefined or an Invalid Date from parseDate is a rejection', () => {
+    expect(withParser('created:abc', () => undefined).map(e => e.message)).toEqual(['"abc" is not a valid date.']);
+    expect(withParser('created:abc', () => new Date('abc')).map(e => e.message)).toEqual(['"abc" is not a valid date.']);
+    expect(withParser('created:abc', () => new Date(2026, 0, 1))).toHaveLength(0);
+  });
+
   it('flags comparison operator on non-numeric/date field', () => {
     const errors = validate('status:>active');
     expect(errors).toHaveLength(1);

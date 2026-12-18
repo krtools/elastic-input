@@ -1336,13 +1336,18 @@ Value errors use the node's `valueStart`/`valueEnd` (§2.1), so quotes and modif
 |------------|-------|---------|
 | `boolean` | `true`, `false` | Anything else |
 | `number` | Integers, decimals, negatives | Non-numeric strings |
-| `date` | ISO format, relative (`now-7d`) | Invalid formats |
+| `date` | Date math (`now-7d`, `now/d`), the built-in formats below, or what `parseDate` accepts (§9.17) | Anything else |
 | `ip` | Valid IPv4, wildcards (`192.168.*`) | Malformed addresses |
 | `string` | Anything | — |
 
 **A lone `*` is valid for every type.** `created:*`, `price:*` and `is_vip:*` ask whether the field has any value (Elasticsearch rewrites a pure `*` to an exists query), so the type check is skipped. The same holds for a `*` term in a field group (`created:(* OR 2024-01-01)`) and for a bare `*` under a typed `defaultField`. Everything else is still checked against the type: a quoted `"*"` (a literal), a `*` after a comparison operator (`created:>*`), `**` and patterns such as `price:1*`. `validateValue` still receives the `*`, and its verdict stands.
 
-- **Tests:** `Validator.test.ts` → "flags invalid numbers", "accepts valid numbers", "flags invalid booleans", "accepts valid booleans", "flags invalid IP addresses", "accepts valid IP addresses", "accepts wildcard IP", "flags invalid dates", "accepts valid date formats"; "A lone * as a value (the field has any value)" suite
+**Built-in date formats** (`isValidDateString`, used when no `parseDate` is given):
+
+- `YYYY-MM-DD`, `YYYY/MM/DD`, `MM/DD/YYYY` (month first) and ISO 8601 date-times starting `YYYY-MM-DDT`. Their month and day are checked as calendar values: the month is 1–12 and the day exists in that month, leap years included. `23/33/2022`, `2022-13-45` and `2022-02-31` are errors. The time part of a date-time is not range-checked.
+- Anything else the browser's `Date.parse` accepts is still valid (`March 7 2024`, a bare year). This fallback is loose and varies by engine; it is kept so that values Elasticsearch accepts are not flagged.
+
+- **Tests:** `Validator.test.ts` → "flags invalid numbers", "accepts valid numbers", "flags invalid booleans", "accepts valid booleans", "flags invalid IP addresses", "accepts valid IP addresses", "accepts wildcard IP", "flags invalid dates", "accepts valid date formats", "flags a date in a built-in shape that does not exist"; "A lone * as a value (the field has any value)" suite; `DatePicker.test.ts` → "isValidDateString" suite ("rejects a numeric date that does not exist", "knows leap years", "checks the date of an ISO 8601 date-time")
 
 ### 9.8 Comparison Operator Validation
 
@@ -1472,20 +1477,21 @@ Warning squiggles are rendered with an amber/yellow color (`warning` color key) 
 
 ### 9.17 Custom Date Parser (`parseDate` prop)
 
-The `parseDate` prop allows consumers to provide a custom date parser that supplements the built-in parser. The custom parser receives a string and returns a `Date` if valid, or `null` if not recognized.
+The `parseDate` prop hands date validity to the app. The parser receives a string and returns a `Date` if it is a valid date; `null`, `undefined` or an Invalid Date means it is not.
 
-**Validation:** The custom parser is tried first in `validateSingleDate`. If it returns a `Date`, the value is accepted. If it returns `null`, the built-in checks (`now±Xd` patterns, `isValidDateString`) still run as fallback. This means the custom parser extends rather than replaces built-in date recognition.
+**Validation:** When a parser is given it decides alone (`validateSingleDate`): a value it does not return a real `Date` for is an error, `"<value>" is not a valid date.`, and the built-in formats of §9.7 are not tried. Only date math (`now`, `now-7d`, `now-1d/d`) stays valid without asking it, as does a lone `*`. The parser therefore has to accept every format the app allows, including the `YYYY-MM-DD` the calendar inserts (§8.5.4) and the values of any `datePresets` that are not date math. The built-in check cannot know, for one, whether `03/04/2022` is March or April; an app that supplies a parser owns that.
 
-**Date picker initialization:** `computeDatePickerInit` tries the custom parser first, then falls back to the built-in `parseDate`. This allows the picker to correctly open to dates in custom formats (e.g., "last tuesday") while still handling standard ISO dates.
+**Date picker initialization:** `computeDatePickerInit` tries the custom parser first and falls back to the built-in `parseDate` when it returns no real date, so the picker still opens on `now-7d` or an ISO date. The fallback only places the calendar; it does not make the value valid.
 
-| Input | No custom parser | With parser recognizing "yesterday" |
+| Input | No custom parser | Parser accepting only "yesterday" |
 |-------|-----------------|-------------------------------------|
-| `created:yesterday` | Error: not a valid date | Valid (no error) |
-| `created:2024-01-15` | Valid | Valid (falls through to built-in) |
+| `created:yesterday` | Error: not a valid date | Valid |
+| `created:2024-01-15` | Valid | Error: the parser returned null |
+| `created:now-7d` | Valid | Valid (date math is built in) |
 | `created:[yesterday TO now]` | Error on "yesterday" | Valid |
 
-- **Tests:** `Validator.test.ts` → "accepts dates via custom parseDate function", "custom parseDate applies to range bounds", "custom parseDate applies inside field groups"
-- **Tests:** `DatePickerRangeTransition.test.ts` → "custom parseDateFn" suite (3 tests)
+- **Tests:** `Validator.test.ts` → "accepts dates via custom parseDate function", "custom parseDate applies to range bounds", "custom parseDate applies inside field groups", "a custom parseDate decides alone: its null rejects what the built-in check accepts", "date math and a lone * stay valid with a custom parseDate", "undefined or an Invalid Date from parseDate is a rejection"; `RevalidateOnPropChange.browser.test.tsx` → "parseDate: a custom parser rejects a value the built-in one accepts"
+- **Tests:** `DatePickerRangeTransition.test.ts` → "custom parseDateFn" suite (4 tests)
 
 ### 9.18 Non-Validated Cases
 
@@ -1636,7 +1642,7 @@ The *filter* the caret is in is marked so a user can see which filter the value 
 | `onAcceptSuggestion` | `(context: AcceptSuggestionContext) => boolean \| void` | — | Called before a suggestion is inserted; return `false` to skip the default insert; see §7.2.3 |
 | `datePresets` | `{ label, value, type? }[]` | built-in (range) | Custom date picker presets; `type` filters to `'single'`/`'range'`/both; `[]` hides presets |
 | `validateValue` | `(ctx: ValidateValueContext) => ValidateReturn` | — | Custom validation callback for all value types |
-| `parseDate` | `(value: string) => Date \| null` | — | Custom date parser for validation and date picker initialization |
+| `parseDate` | `(value: string) => Date \| null \| undefined` | — | Custom date parser: decides alone which date values are valid (§9.17); also places the date picker |
 | `plainModeLength` | `number` | — | Character count threshold; when exceeded, the input degrades to plain text (no highlighting, autocomplete, or validation). Omit to disable; `0` = always plain. |
 | `interceptPaste` | `(text, event) => string \| null \| Promise<…>` | — | Intercept paste before insertion; see §7.14 |
 | `defaultField` | `string \| DefaultFieldConfig` | — | Implicit field for bare terms; see §4.11 |

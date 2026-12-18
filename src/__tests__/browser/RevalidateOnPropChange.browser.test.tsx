@@ -106,6 +106,19 @@ describe('re-validation when a prop changes', () => {
     expect(await waitFor(() => h.api!.getValidationErrors().length === 1)).toBe(true);
   });
 
+  it('parseDate: a custom parser rejects a value the built-in one accepts', async () => {
+    const h = setup({ defaultValue: 'created:2024-01-15' });
+    await pause(100);
+    expect(h.api!.getValidationErrors()).toHaveLength(0);
+
+    h.update({ parseDate: () => null });
+    expect(await waitFor(() => h.api!.getValidationErrors().length === 1)).toBe(true);
+    expect(h.api!.getValidationErrors()[0].message).toBe('"2024-01-15" is not a valid date.');
+
+    h.update({ parseDate: undefined });
+    expect(await waitFor(() => h.api!.getValidationErrors().length === 0)).toBe(true);
+  });
+
   it('defaultField: bare terms are re-checked against the new default field', async () => {
     const h = setup({ defaultValue: 'abc' });
     await pause(100);

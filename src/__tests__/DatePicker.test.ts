@@ -129,6 +129,30 @@ describe('isValidDateString', () => {
     expect(isValidDateString('abc')).toBe(false);
     expect(isValidDateString('not-a-date')).toBe(false);
   });
+
+  it('rejects a numeric date that does not exist', () => {
+    expect(isValidDateString('2022-13-45')).toBe(false);
+    expect(isValidDateString('2022-00-10')).toBe(false);
+    expect(isValidDateString('2022-01-00')).toBe(false);
+    expect(isValidDateString('2022-02-31')).toBe(false);
+    expect(isValidDateString('2022/04/31')).toBe(false);
+    expect(isValidDateString('23/33/2022')).toBe(false); // NN/NN/NNNN reads month first
+    expect(isValidDateString('12/25/2022')).toBe(true);
+    expect(isValidDateString('2022/04/30')).toBe(true);
+  });
+
+  it('knows leap years', () => {
+    expect(isValidDateString('2024-02-29')).toBe(true);
+    expect(isValidDateString('2023-02-29')).toBe(false);
+    expect(isValidDateString('2000-02-29')).toBe(true);
+    expect(isValidDateString('1900-02-29')).toBe(false);
+  });
+
+  it('checks the date of an ISO 8601 date-time', () => {
+    expect(isValidDateString('2022-02-31T10:00:00Z')).toBe(false);
+    expect(isValidDateString('2022-02-31T10:30')).toBe(false);
+    expect(isValidDateString('2022-02-28T10:00:00.123+01:00')).toBe(true);
+  });
 });
 
 describe('getDaysInMonth', () => {

@@ -2,9 +2,18 @@
 
 ## Unreleased
 
+### Behavior Changes
+
+- **A custom `parseDate` decides alone** — A value the parser returns no date for is now an error, even in a built-in format such as `2024-01-15`; before, the built-in check ran as a fallback and a parser could only add formats. Date math (`now-7d`) is still valid without asking it. A parser must accept every format the app allows, including the `YYYY-MM-DD` the calendar inserts.
+- **Built-in dates must exist** — `YYYY-MM-DD`, `YYYY/MM/DD`, `MM/DD/YYYY` and the date of an ISO 8601 date-time are checked as calendar values, so `23/33/2022`, `2022-13-45` and `2022-02-31` are flagged; they used to pass on their digit count.
+
 ### Features
 
 - **Tab between values can stop at the end of the text** — With `valueNavigation: { end: true }`, Tab from the last value puts the caret at the end, adding the space the next term needs when it is missing; the next Tab leaves the input.
+
+### Fixes
+
+- **A `parseDate` that returns `undefined` no longer accepts everything** — Only a real `Date` counts as accepted; `undefined` and an Invalid Date used to pass, making every value on a date field valid.
 
 ### Demo
 

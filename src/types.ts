@@ -4,6 +4,7 @@ import { CursorContext } from './parser/Parser';
 import { Token } from './lexer/tokens';
 import { Suggestion } from './autocomplete/suggestionTypes';
 import { ValidationError } from './validation/Validator';
+import type { ParseDateFn } from './validation/dateValidator';
 import { FormatQueryOptions } from './utils/formatQuery';
 
 /** Supported field types for search fields. Determines validation rules and autocomplete behavior. */
@@ -816,12 +817,14 @@ export interface ElasticInputProps {
    */
   validateValue?: (context: ValidateValueContext) => ValidateReturn;
   /**
-   * Custom date parser for date-typed fields. Called during validation and date picker
-   * initialization. Return a `Date` if the string is a valid date, or `null` if not.
-   * When provided, values accepted by this parser bypass the built-in date format checks.
-   * The built-in parser handles YYYY-MM-DD, ISO 8601, and `now±Xd` syntax.
+   * Custom date parser for date-typed fields. Return a `Date` if the string is a valid date,
+   * `null` or `undefined` if not. When provided it decides alone which values are valid: the
+   * built-in formats (YYYY-MM-DD, YYYY/MM/DD, MM/DD/YYYY, ISO 8601) are no longer tried, so it
+   * must accept every format the app allows, including the `YYYY-MM-DD` the calendar inserts.
+   * Date math (`now`, `now-7d`, `now-1d/d`) stays valid either way. Also used to open the date
+   * picker on the value's date.
    */
-  parseDate?: (value: string) => Date | null;
+  parseDate?: ParseDateFn;
   /** When the input text reaches this character count, syntax highlighting, autocomplete,
    *  and validation are disabled and the input becomes a plain text box. `0` = always plain. */
   plainModeLength?: number;

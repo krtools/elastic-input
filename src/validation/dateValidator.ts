@@ -1,6 +1,6 @@
-import { isValidDateString } from '../utils/dateUtils';
+import { isRealDate, isValidDateString } from '../utils/dateUtils';
 
-export type ParseDateFn = (value: string) => Date | null;
+export type ParseDateFn = (value: string) => Date | null | undefined;
 
 export function validateDate(value: string, parseDateFn?: ParseDateFn): string | null {
   if (value === '') return null;
@@ -19,10 +19,12 @@ export function validateDate(value: string, parseDateFn?: ParseDateFn): string |
 }
 
 function validateSingleDate(value: string, parseDateFn?: ParseDateFn): string | null {
-  // Handle rounding syntax like now/d
+  // Date math is built in, with or without a custom parser
   if (/^now(\/[dhms])?$/i.test(value)) return null;
   if (/^now[+-]\d+[dhms](\/[dhms])?$/i.test(value)) return null;
-  if (parseDateFn && parseDateFn(value) !== null) return null;
+  // A custom parser decides alone: anything but a real date is a rejection,
+  // and the built-in formats are not tried
+  if (parseDateFn) return isRealDate(parseDateFn(value)) ? null : `"${value}" is not a valid date.`;
   if (isValidDateString(value)) return null;
   return `"${value}" is not a valid date. Use YYYY-MM-DD, relative (now-7d), or ISO 8601.`;
 }

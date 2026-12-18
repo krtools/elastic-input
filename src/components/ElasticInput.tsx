@@ -21,7 +21,8 @@ import { ActionList, ActionEntry } from './ActionList';
 import { useMatchMedia } from '../utils/useMatchMedia';
 import { DateRangePicker } from './DateRangePicker';
 import { ValidationSquiggles } from './ValidationSquiggles';
-import { parseDate } from '../utils/dateUtils';
+import { isRealDate, parseDate } from '../utils/dateUtils';
+import type { ParseDateFn } from '../validation/dateValidator';
 import { getCaretCharOffset, setCaretCharOffset, getSelectionCharRange, setSelectionCharRange, offsetAtPoint } from '../utils/cursorUtils';
 import { getWordSpanBetween } from '../utils/wordRange';
 import { startRangeDrag } from '../utils/rangeDrag';
@@ -70,9 +71,12 @@ export interface DatePickerInit {
  */
 export function computeDatePickerInit(
   context: { type: string; partial?: string; token?: { value: string } },
-  parseDateFn?: (value: string) => Date | null,
+  parseDateFn?: ParseDateFn,
 ): DatePickerInit | null {
-  const parse = (v: string) => (parseDateFn?.(v) ?? parseDate(v));
+  const parse = (v: string) => {
+    const custom = parseDateFn?.(v);
+    return isRealDate(custom) ? custom : parseDate(v);
+  };
   if (context.type === 'RANGE' && context.token) {
     const raw = context.token.value;
     const hasClosed = raw.endsWith(']') || raw.endsWith('}');

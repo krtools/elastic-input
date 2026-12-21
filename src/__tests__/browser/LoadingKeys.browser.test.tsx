@@ -418,6 +418,32 @@ describe('a caret move drops the list work queued for the old caret', () => {
     await expectNoLateList(s);
   });
 
+  /** `status:act` with its values listed and `active` highlighted. */
+  async function typeToListedValues(s: ReturnType<typeof setupFetches>) {
+    await typeToPendingFetch(s.fetchFor);
+    s.fetchFor('act')!.d.resolve(VALUES);
+    expect(await waitFor(() => highlighted().includes('active'))).toBe(true);
+  }
+
+  it('Home with a list up and a navigationDelay: the list goes at once, and Enter searches the text as typed', async () => {
+    const s = setupFetches({ navigationDelay: 2000 });
+    await typeToListedValues(s);
+    await userEvent.keyboard('{Home}');
+    expect(await waitFor(() => !dropdownVisible())).toBe(true);
+    await userEvent.keyboard('{Enter}');
+    expect(await waitFor(() => s.searches.length === 1)).toBe(true);
+    expect(s.searches[0]).toBe('status:act');
+    expect(editorEl().textContent).toBe('status:act');
+  });
+
+  it('with a navigationDelay the list for the new caret still comes after it', async () => {
+    const s = setupFetches({ navigationDelay: 300 });
+    await typeToListedValues(s);
+    await userEvent.keyboard('{Home}');
+    // The field under the caret, where the values were
+    expect(await waitFor(() => dropdownVisible() && dropdownText().includes('Status') && !dropdownText().includes('actual'))).toBe(true);
+  });
+
   it("a click with a fetch pending (open: 'input'): its values open no list", async () => {
     const s = setupFetches({ open: 'input', loadingDelay: 5000 });
     await typeToPendingFetch(s.fetchFor);
@@ -448,6 +474,13 @@ describe('a caret move drops the list work queued for the old caret', () => {
     getApi().focus();
     getApi().openDropdown();
     expect(await waitFor(() => dropdownVisible() && dropdownText().includes('Status'))).toBe(true);
+  });
+
+  it('focus then api.openDropdown() is not held back by a navigationDelay', async () => {
+    const { getApi } = setupFetches({ navigationDelay: 3000 });
+    getApi().focus();
+    getApi().openDropdown();
+    expect(await waitFor(() => dropdownVisible() && dropdownText().includes('Status'), 1500)).toBe(true);
   });
 
   it('focus then api.openDropdown() outlives an open callback that refuses the focus', async () => {

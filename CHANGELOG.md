@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Behavior Changes
+
+- **With a `navigationDelay`, a caret move hides the list at once** — The list for the old caret used to stay up through the delay, where Enter accepted its highlighted row at the new caret and could replace the wrong text (`status:act`, Home, Enter gave `active `). The list for the new caret still appears after the delay.
+
 ### Fixes
 
 - **The list no longer comes back after an accept** — Accepting a suggestion now cancels the value fetch still pending for the text before it, so its results cannot reopen the list after the accept or after Enter's search.

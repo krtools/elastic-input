@@ -1105,6 +1105,10 @@ When `false`, navigation events (click, arrow keys, Home/End, focus) do not open
 
 Delay in milliseconds before the dropdown appears on navigation events. Typing always shows immediately with no delay. If the user types before the delay elapses, the `navDelayTimerRef` timer is cancelled in `handleInput` and the dropdown shows immediately from the typing event. Ignored when `onNavigation` is `false`. The timer is also cleaned up in `closeDropdown` and on component unmount. A fetch still pending for the old caret is cancelled at the move, not after the delay (§4.8.1).
 
+A caret move also hides the list or date picker that is up, at once: it was for the old caret, and the list for the new one appears after the delay. Left up through the delay, its highlighted row could be accepted at the new caret, replacing the text between its term and the caret (`status:act`, Home, Enter gave `active `). Focus hides nothing, so a list the app asks for right after focusing shows without the delay.
+
+- **Tests:** `LoadingKeys.browser.test.tsx` → "Home with a list up and a navigationDelay: the list goes at once, and Enter searches the text as typed", "with a navigationDelay the list for the new caret still comes after it", "Home with a fetch pending and a navigationDelay: its values open no list in the delay", "focus then api.openDropdown() is not held back by a navigationDelay"
+
 ### 8.4 Deferred Positioning
 
 To prevent a visible flash where the dropdown appears at a stale position before snapping to the correct one, positioning is deferred via `requestAnimationFrame`. The dropdown's suggestions and context are set first (with `showDropdown: false`), then after the DOM has painted, the position is calculated and the dropdown becomes visible.

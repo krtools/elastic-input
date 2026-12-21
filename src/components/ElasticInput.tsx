@@ -1253,9 +1253,15 @@ export function ElasticInput(props: ElasticInputProps) {
     }
     setDropdownTrigger('navigation', options?.source ?? 'click');
     if (navigationDelay > 0) {
-      // The list for the new caret comes after the delay: nothing queued for
-      // the old one may arrive in it
-      if (options?.source !== 'focus') cancelPendingList();
+      // The list for the new caret comes after the delay. Until then nothing
+      // for the old one may arrive or stay up: accepted at the new caret, a
+      // row replaces the text between its term and the caret.
+      if (options?.source !== 'focus') {
+        cancelPendingList();
+        setShowDropdown(false);
+        setShowDatePicker(false);
+        setSuggestions([]);
+      }
       navDelayTimerRef.current = setTimeout(() => {
         navDelayTimerRef.current = null;
         updateSuggestionsFromTokens(toks, offset, selEnd, options);

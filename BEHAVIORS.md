@@ -540,10 +540,15 @@ The dropdown content follows strict rules to prevent stale results from flashing
 | Fetch resolves (stale) | Ignored | Monotonic fetch ID prevents old results from overwriting newer ones |
 | Fetch errors | Dropdown closes | No stale results left behind |
 | Context changes (cursor moves away, different field) | Cleared | In-flight fetch cancelled, async state reset |
+| A suggestion or a date is accepted | Closed, or the list for the new caret | The cycle for the old text is cancelled (see below) |
 
 **Preservation is per completion task.** "Previous results" stay visible across keystrokes only while the user keeps typing within the *same* completion task, keyed on cursor context type + resolved field name (`completionTaskKey`; aliases resolve to the canonical name). When the task changes — field name → value (typed the `:`), value of field A → value of field B, value → new bare term — the held suggestions are discarded immediately and the dropdown closes until the spinner or fresh results arrive. Rationale: an item shown as selected must always be sensibly acceptable. A leftover completion for a finished task cannot be — its stale replace range, clamped to the current cursor, would eat typed input (e.g. the held `status` field suggestion accepted at `status:act|` produced `status: `). Same-task type-ahead (accepting a shown result for partial `a` while the fetch for `ac` is in flight) is deliberately preserved.
 
 - **Tests:** `LoadingKeys.browser.test.tsx` → "discards held field-name suggestions when typing moves into the value", "keeps previous results usable while a same-task fetch is in flight (type-ahead)"; `suggestionGuards.test.ts` → "completionTaskKey" suite
+
+**An accept ends the cycle.** Accepting a suggestion or a date, like any other replacement of the text by the component, cancels what is still queued for the old text: a fetch waiting on its debounce or in flight, a pending spinner, and a list show waiting for the next frame. Type-ahead makes this reachable, since the list accepted from can have a newer fetch behind it. Its values arriving afterwards do not reopen the list, neither after the accept nor after the search Enter runs.
+
+- **Tests:** `LoadingKeys.browser.test.tsx` → "Enter in the frame the values arrive: the show still queued does not reopen the list", "Enter from a held list (open: 'always'): the fetch in flight does not reopen it", "Tab from a held list (open: 'input'): the fetch in flight does not reopen it", "Enter from a held list: the fetch still waiting on its debounce never opens one"
 
 #### 4.8.2 Staleness Guard
 

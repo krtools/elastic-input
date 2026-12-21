@@ -12,7 +12,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as React from 'react';
 import { ElasticInput } from '../../components/ElasticInput';
-import { ElasticInputAPI, FieldConfig, SuggestionItem } from '../../types';
+import { DropdownConfig, ElasticInputAPI, FieldConfig, SuggestionItem } from '../../types';
 import { renderInto, cleanup } from './renderHelper';
 import { waitFor } from './helpers';
 
@@ -282,5 +282,89 @@ describe('completion-task staleness during the spinner delay window', () => {
     expect(await waitFor(() => searches.length === 1)).toBe(true);
     expect(searches[0]).toBe('status:active ');
     expect(editorEl().textContent).toBe('status:active ');
+  });
+});
+
+describe('an accept drops the list work queued for the old text', () => {
+  function setup(dropdown: DropdownConfig) {
+    const calls: { partial: string; d: ReturnType<typeof deferred<SuggestionItem[]>> }[] = [];
+    const searches: string[] = [];
+    renderInto(
+      React.createElement(ElasticInput, {
+        fields: FIELDS,
+        fetchSuggestions: (_field: string, partial: string) => {
+          const d = deferred<SuggestionItem[]>();
+          calls.push({ partial, d });
+          return d.promise;
+        },
+        onSearch: (q: string) => searches.push(q),
+        dropdown,
+      }),
+    );
+    const fetchFor = (partial: string) => calls.find(c => c.partial === partial);
+    return { calls, searches, fetchFor };
+  }
+  const highlighted = () => document.querySelector('.ei-dropdown-item--selected')?.textContent ?? '';
+
+  /** `status:a` with its values listed, then `c`: the list is held while the next fetch waits. */
+  async function typeToHeldList(fetchFor: ReturnType<typeof setup>['fetchFor']) {
+    const editor = page.elementLocator(editorEl());
+    await editor.click();
+    await userEvent.type(editor, 'status:a');
+    expect(await waitFor(() => !!fetchFor('a'))).toBe(true);
+    fetchFor('a')!.d.resolve([{ text: 'active' }, { text: 'archived' }]);
+    expect(await waitFor(() => highlighted().includes('active'))).toBe(true);
+    await userEvent.type(editor, 'c');
+  }
+
+  it('Enter in the frame the values arrive: the show still queued does not reopen the list', async () => {
+    const { searches, fetchFor } = setup({});
+    const editor = page.elementLocator(editorEl());
+    await editor.click();
+    await userEvent.type(editor, 'status:act');
+    expect(await waitFor(() => !!fetchFor('act'))).toBe(true);
+
+    // One task: the values arrive, and the key follows before the next frame
+    fetchFor('act')!.d.resolve([{ text: 'active' }]);
+    for (let i = 0; i < 50 && !highlighted(); i++) await Promise.resolve();
+    expect(highlighted()).toContain('active');
+    editorEl().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+    expect(await waitFor(() => searches.length === 1)).toBe(true);
+    expect(searches[0]).toBe('status:active ');
+    await new Promise(r => setTimeout(r, 200));
+    expect(dropdownVisible()).toBe(false);
+  });
+
+  for (const [key, open] of [['Enter', 'always'], ['Tab', 'input']] as const) {
+    it(`${key} from a held list (open: '${open}'): the fetch in flight does not reopen it`, async () => {
+      const { fetchFor } = setup({ open, loadingDelay: 5000 });
+      await typeToHeldList(fetchFor);
+      expect(await waitFor(() => !!fetchFor('ac'))).toBe(true);
+
+      await userEvent.keyboard(`{${key}}`);
+      expect(await waitFor(() => editorEl().textContent === 'status:active ')).toBe(true);
+      expect(await waitFor(() => !dropdownVisible())).toBe(true);
+
+      fetchFor('ac')!.d.resolve([{ text: 'active' }]);
+      await new Promise(r => setTimeout(r, 200));
+      expect(dropdownVisible()).toBe(false);
+    });
+  }
+
+  it('Enter from a held list: the fetch still waiting on its debounce never opens one', async () => {
+    const { calls, searches, fetchFor } = setup({ suggestDebounceMs: 1000, loadingDelay: 5000 });
+    await typeToHeldList(fetchFor);
+
+    await userEvent.keyboard('{Enter}');
+    expect(await waitFor(() => searches.length === 1)).toBe(true);
+    expect(searches[0]).toBe('status:active ');
+
+    // Past the debounce. On a machine slow enough for the fetch to have started
+    // before the key, its values arrive here instead.
+    await new Promise(r => setTimeout(r, 1200));
+    calls.forEach(c => c.d.resolve([{ text: 'active' }]));
+    await new Promise(r => setTimeout(r, 200));
+    expect(dropdownVisible()).toBe(false);
   });
 });

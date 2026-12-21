@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **The list no longer comes back after an accept** — Accepting a suggestion now cancels the value fetch still pending for the text before it, so its results cannot reopen the list after the accept or after Enter's search.
+
 ## 0.28.1 — 2026-12-21
 
 ### Behavior Changes

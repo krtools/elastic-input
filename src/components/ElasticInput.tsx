@@ -612,6 +612,16 @@ export function ElasticInput(props: ElasticInputProps) {
       dropdownShowRafRef.current = null;
     }
   }, []);
+  // Drops the list work queued for the text as it was: a show waiting on its
+  // frame, a fetch waiting on its debounce or in flight, a spinner on its
+  // delay. Left alone, any of them brings a list back after a close.
+  const cancelPendingList = React.useCallback(() => {
+    cancelPendingDropdownShow();
+    asyncActiveRef.current = false;
+    abortControllerRef.current?.abort();
+    if (debounceTimerRef.current) { clearTimeout(debounceTimerRef.current); debounceTimerRef.current = null; }
+    if (loadingDelayTimerRef.current) { clearTimeout(loadingDelayTimerRef.current); loadingDelayTimerRef.current = null; }
+  }, [cancelPendingDropdownShow]);
 
   // Show dropdown, updating position. In full-width mode the position is always
   // the container bottom-left, so we set it synchronously (no rAF) to avoid
@@ -913,11 +923,7 @@ export function ElasticInput(props: ElasticInputProps) {
       }
       if (trigger === 'input' && atTermBoundary(currentValueRef.current, offset)) {
         // Also drop any fetch the previous keystroke started
-        asyncActiveRef.current = false;
-        abortControllerRef.current?.abort();
-        if (debounceTimerRef.current) { clearTimeout(debounceTimerRef.current); debounceTimerRef.current = null; }
-        if (loadingDelayTimerRef.current) { clearTimeout(loadingDelayTimerRef.current); loadingDelayTimerRef.current = null; }
-        cancelPendingDropdownShow();
+        cancelPendingList();
         setSelectedSuggestionIndex(-1);
         displayedTaskRef.current = null;
         close();
@@ -1176,14 +1182,14 @@ export function ElasticInput(props: ElasticInputProps) {
         }
       }, debounceMs);
     }
-  }, [fetchSuggestionsProp, savedSearches, searchHistory, suggestDebounceMs, applyFieldHint, showDropdownAtPosition, dropdownAlignToInput, dropdownOpen, dropdownOpenIsCallback, dropdownMode, showOperators, effectiveMaxSuggestions, loadingDelay, autoSelect, tryShowNoResults, cancelPendingDropdownShow, isPlainLength, defaultFieldConfig, engineRef, parseDateProp]);
+  }, [fetchSuggestionsProp, savedSearches, searchHistory, suggestDebounceMs, applyFieldHint, showDropdownAtPosition, dropdownAlignToInput, dropdownOpen, dropdownOpenIsCallback, dropdownMode, showOperators, effectiveMaxSuggestions, loadingDelay, autoSelect, tryShowNoResults, cancelPendingDropdownShow, cancelPendingList, isPlainLength, defaultFieldConfig, engineRef, parseDateProp]);
 
   // Keep the ref current so processInput always calls the latest version
   // eslint-disable-next-line react-hooks/refs -- latest-value ref pattern (see validateValueRef above)
   updateSuggestionsRef.current = updateSuggestionsFromTokens;
 
   const closeDropdown = React.useCallback(() => {
-    cancelPendingDropdownShow();
+    cancelPendingList();
     setShowDropdown(false);
     setShowDatePicker(false);
     setSheetOpen(false);
@@ -1194,18 +1200,10 @@ export function ElasticInput(props: ElasticInputProps) {
     setSuggestions([]);
     setSelectedSuggestionIndex(-1);
     displayedTaskRef.current = null;
-    // Cancel any in-flight async work
-    asyncActiveRef.current = false;
-    abortControllerRef.current?.abort();
-    if (debounceTimerRef.current) { clearTimeout(debounceTimerRef.current); debounceTimerRef.current = null; }
     if (navDelayTimerRef.current) { clearTimeout(navDelayTimerRef.current); navDelayTimerRef.current = null; }
-    // Also cancel a pending "Searching..." spinner — without this, a
-    // loadingDelay timer armed before the close re-opens a ghost dropdown
-    // after e.g. an Enter submit.
-    if (loadingDelayTimerRef.current) { clearTimeout(loadingDelayTimerRef.current); loadingDelayTimerRef.current = null; }
     // Reset manual activation so next Ctrl+Space re-activates
     manualActivationContextRef.current = null;
-  }, [cancelPendingDropdownShow]);
+  }, [cancelPendingList]);
 
   // Explicit request for suggestions (Ctrl+Space, api.openDropdown): passes
   // the 'input'-mode gate and activates 'manual' mode for the current context.
@@ -1279,6 +1277,8 @@ export function ElasticInput(props: ElasticInputProps) {
     newValue = lineNormalize(newValue);
     currentValueRef.current = newValue;
     recordUndoEntry(newValue, newCursorPos);
+    // The list closes with the old text, and nothing queued for it may reopen one
+    cancelPendingList();
 
     if (isPlainLength(newValue)) {
       applyPlainValue(newValue, newCursorPos, newCursorPos);
@@ -1325,7 +1325,7 @@ export function ElasticInput(props: ElasticInputProps) {
       const id = requestAnimationFrame(() => { rafIdsRef.current.delete(id); thenDo(newTokens, newAst); });
       rafIdsRef.current.add(id);
     }
-  }, [recordUndoEntry, lineNormalize, isPlainLength, applyPlainValue, renderHighlight, onChange, onValidationChange, defaultFieldName, lexerOptions, parseDateProp, validatorRef]);
+  }, [recordUndoEntry, cancelPendingList, lineNormalize, isPlainLength, applyPlainValue, renderHighlight, onChange, onValidationChange, defaultFieldName, lexerOptions, parseDateProp, validatorRef]);
 
   // Menu entries "Saved searches" / "History": insert the trigger at the caret
   // (replacing a selection) as typing it would, then show its list in the
@@ -2629,22 +2629,18 @@ export function ElasticInput(props: ElasticInputProps) {
     // suggestions, and the focus state intact.
     if (isInternalNode(e.relatedTarget)) return;
     setIsFocused(false);
-    cancelPendingDropdownShow();
+    // Nothing queued may pop up after the blur
+    cancelPendingList();
     setShowDropdown(false);
     setSheetOpen(false);
     setMenuOpen(false);
     setShowDatePicker(false);
     setSuggestions([]);
     displayedTaskRef.current = null;
-    // Cancel any in-flight async work so results don't pop up after blur
-    asyncActiveRef.current = false;
-    abortControllerRef.current?.abort();
-    if (debounceTimerRef.current) { clearTimeout(debounceTimerRef.current); debounceTimerRef.current = null; }
-    if (loadingDelayTimerRef.current) { clearTimeout(loadingDelayTimerRef.current); loadingDelayTimerRef.current = null; }
     // Set cursor to -1 so deferred display shows all errors when blurred
     setCursorOffset(-1);
     onBlurProp?.();
-  }, [onBlurProp, isInternalNode, cancelPendingDropdownShow]);
+  }, [onBlurProp, isInternalNode, cancelPendingList]);
 
   // Slot mousedown: keep the editor's focus, caret, and open dropdown intact
   // when interacting with slot content (the click still fires on buttons).

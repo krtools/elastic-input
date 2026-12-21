@@ -410,6 +410,14 @@ describe('a caret move drops the list work queued for the old caret', () => {
     });
   }
 
+  it('Home with a fetch pending and a navigationDelay: its values open no list in the delay', async () => {
+    const s = setupFetches({ navigationDelay: 2000, loadingDelay: 5000 });
+    await typeToPendingFetch(s.fetchFor);
+    expect(dropdownVisible()).toBe(false);
+    await userEvent.keyboard('{Home}');
+    await expectNoLateList(s);
+  });
+
   it("a click with a fetch pending (open: 'input'): its values open no list", async () => {
     const s = setupFetches({ open: 'input', loadingDelay: 5000 });
     await typeToPendingFetch(s.fetchFor);

@@ -550,6 +550,10 @@ The dropdown content follows strict rules to prevent stale results from flashing
 
 - **Tests:** `LoadingKeys.browser.test.tsx` → "Enter in the frame the values arrive: the show still queued does not reopen the list", "Enter from a held list (open: 'always'): the fetch in flight does not reopen it", "Tab from a held list (open: 'input'): the fetch in flight does not reopen it", "Enter from a held list: the fetch still waiting on its debounce never opens one"
 
+**So does a caret move, and a refused list.** A caret move that asks for no list of its own cancels the same queued work: Left, Right, Home, End, Page Up, Page Down, a click or a Tab between values with `open: 'input'` or `onNavigation: false`, and Up and Down in every mode (§7.9). So does the `open` rule refusing a list: a callback's `false`, `'never'`, `'manual'` before Ctrl+Space, `'input'` on a caret move, an operator under the caret in `'always'`. Left running, the values arrived after the move and opened a list at the new caret, where Enter accepted the highlighted row over the wrong range (`status:act`, Home, Enter gave `active `). Focus is the exception: it moves no caret, and a list the app asks for right after focusing (`api.focus()` then `api.openDropdown()`) is kept.
+
+- **Tests:** `LoadingKeys.browser.test.tsx` → "Home with a fetch pending (open: 'input'): its values open no list", "Home with a fetch pending (onNavigation: false): its values open no list", "a click with a fetch pending (open: 'input'): its values open no list", "an open callback refusing the move: the fetch pending opens no list after it", "Up to another line with a fetch pending: its values open no list", "focus then api.openDropdown() opens the list in 'input' mode", "focus then api.openDropdown() outlives an open callback that refuses the focus"
+
 #### 4.8.2 Staleness Guard
 
 Each async fetch is tagged with a monotonic request ID. When results arrive, they are discarded if the ID does not match the latest request. This prevents slow responses from overwriting results from faster, newer requests.
@@ -914,6 +918,8 @@ When `features.multiline` is enabled (default: `true`), Shift+Enter inserts a li
 ### 7.9 Arrow Keys — Navigate / Move Cursor
 
 - **ArrowUp/ArrowDown** with dropdown open: navigate suggestions (ArrowUp can deselect all items by going to index -1)
+- **ArrowUp/ArrowDown** with no list to take them: move the caret as the browser does. The component follows the caret (the active filter mark moves with it) and cancels list work still pending for the old caret (§4.8.1), but asks for no list. One that opened would take the next press away from the caret, and moving several lines would need an Escape between each.
+- **Tests:** `ActiveClause.browser.test.tsx` → "the mark follows Up and Down between lines"; `LoadingKeys.browser.test.tsx` → "Up to another line with a fetch pending: its values open no list"
 - **ArrowLeft/ArrowRight/Home/End/PageUp/PageDown** (any time): move cursor and update suggestions for new position
 
 ### 7.10 Dropdown Selection Behavior

@@ -3,7 +3,7 @@
  * filter a value belongs to. The mark is a class for a stylesheet to style.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import * as React from 'react';
 import { ElasticInput } from '../../components/ElasticInput';
 import { ElasticInputAPI, ElasticInputProps, FieldConfig } from '../../types';
@@ -105,5 +105,15 @@ describe('active clause', () => {
     expect(getComputedStyle(john).fontWeight).toBe('400');
     // The caret a refocus returns to is still where it was
     expect(api.getSelection()).toEqual({ start: 6, end: 6 });
+  });
+
+  it('the mark follows Up and Down between lines', async () => {
+    await mount();
+    await userEvent.keyboard('name:alphabet{Shift>}{Enter}{/Shift}status:y');
+    expect(await waitFor(() => active() === 'status:y')).toBe(true);
+    await userEvent.keyboard('{ArrowUp}');
+    expect(await waitFor(() => active() === 'name:alphabet')).toBe(true);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(await waitFor(() => active() === 'status:y')).toBe(true);
   });
 });

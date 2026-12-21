@@ -869,6 +869,9 @@ export function ElasticInput(props: ElasticInputProps) {
     // Dropdown open gating: a callback may decide outright (true/false),
     // defer to the engine (null), or hand this evaluation to a preset.
     const close = () => {
+      // What is queued goes too, or its arrival opens the list just refused.
+      // Not on focus: a list the app asks for right after focusing is on its way.
+      if (dropdownSourceRef.current !== 'focus') cancelPendingList();
       setShowDropdown(false);
       setShowDatePicker(false);
       setSuggestions([]);
@@ -1242,10 +1245,10 @@ export function ElasticInput(props: ElasticInputProps) {
   const triggerSuggestionsFromNavigation = React.useCallback((toks: Token[], offset: number, selEnd?: number, options?: SuggestOptions & { source?: DropdownSource }) => {
     if (navDelayTimerRef.current) { clearTimeout(navDelayTimerRef.current); navDelayTimerRef.current = null; }
     if (!triggerOnNavigation) {
-      // Navigation won't open the dropdown, but should close it if open
-      if (stateRef.current.showDropdown || stateRef.current.showDatePicker) {
-        closeDropdown();
-      }
+      // Navigation won't open the dropdown: an open one closes, and what is
+      // queued for the old caret is dropped (focus moves no caret, see `close`)
+      if (stateRef.current.showDropdown || stateRef.current.showDatePicker) closeDropdown();
+      else if (options?.source !== 'focus') cancelPendingList();
       return;
     }
     setDropdownTrigger('navigation', options?.source ?? 'click');
@@ -1257,7 +1260,7 @@ export function ElasticInput(props: ElasticInputProps) {
     } else {
       updateSuggestionsFromTokens(toks, offset, selEnd, options);
     }
-  }, [triggerOnNavigation, navigationDelay, updateSuggestionsFromTokens, closeDropdown]);
+  }, [triggerOnNavigation, navigationDelay, updateSuggestionsFromTokens, closeDropdown, cancelPendingList]);
 
   // Record a whole-value replacement as its own undo entry (ends any typing
   // group so it doesn't get folded into the last keystrokes).
@@ -2571,14 +2574,18 @@ export function ElasticInput(props: ElasticInputProps) {
       return;
     }
     const navKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
-    if (navKeys.includes(e.key)) {
+    const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+    if (vertical || navKeys.includes(e.key)) {
       if (!editorRef.current) return;
       const selRange = getSelectionCharRange(editorRef.current);
       setCursorOffset(selRange.start);
       setSelectionEnd(selRange.end);
-      triggerSuggestionsFromNavigation(stateRef.current.tokens, selRange.start, selRange.end, { source: 'arrowKeys' });
+      // Up and Down ask for no list: an open one would take the next press
+      // from the caret. They still drop what is queued for the old caret.
+      if (vertical) cancelPendingList();
+      else triggerSuggestionsFromNavigation(stateRef.current.tokens, selRange.start, selRange.end, { source: 'arrowKeys' });
     }
-  }, [triggerSuggestionsFromNavigation]);
+  }, [triggerSuggestionsFromNavigation, cancelPendingList]);
 
   // Focus/blur handlers live on the container (focus events bubble), so slot
   // content participates in the component's focus state (focus-within

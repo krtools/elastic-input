@@ -12,7 +12,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import * as React from 'react';
 import { ElasticInput } from '../../components/ElasticInput';
-import { DropdownConfig, ElasticInputAPI, FieldConfig, SuggestionItem } from '../../types';
+import { DropdownConfig, DropdownOpenContext, ElasticInputAPI, ElasticInputProps, FieldConfig, SuggestionItem } from '../../types';
 import { renderInto, cleanup } from './renderHelper';
 import { waitFor } from './helpers';
 
@@ -285,26 +285,32 @@ describe('completion-task staleness during the spinner delay window', () => {
   });
 });
 
+/** An input whose every value fetch waits for the test to resolve it. */
+function setupFetches(dropdown: DropdownConfig, props: Partial<ElasticInputProps> = {}) {
+  const calls: { partial: string; d: ReturnType<typeof deferred<SuggestionItem[]>> }[] = [];
+  const searches: string[] = [];
+  let api: ElasticInputAPI | null = null;
+  renderInto(
+    React.createElement(ElasticInput, {
+      fields: FIELDS,
+      fetchSuggestions: (_field: string, partial: string) => {
+        const d = deferred<SuggestionItem[]>();
+        calls.push({ partial, d });
+        return d.promise;
+      },
+      onSearch: (q: string) => searches.push(q),
+      inputRef: (a: ElasticInputAPI) => { api = a; },
+      ...props,
+      dropdown,
+    }),
+  );
+  const fetchFor = (partial: string) => calls.find(c => c.partial === partial);
+  return { calls, searches, fetchFor, getApi: () => api! };
+}
+const highlighted = () => document.querySelector('.ei-dropdown-item--selected')?.textContent ?? '';
+
 describe('an accept drops the list work queued for the old text', () => {
-  function setup(dropdown: DropdownConfig) {
-    const calls: { partial: string; d: ReturnType<typeof deferred<SuggestionItem[]>> }[] = [];
-    const searches: string[] = [];
-    renderInto(
-      React.createElement(ElasticInput, {
-        fields: FIELDS,
-        fetchSuggestions: (_field: string, partial: string) => {
-          const d = deferred<SuggestionItem[]>();
-          calls.push({ partial, d });
-          return d.promise;
-        },
-        onSearch: (q: string) => searches.push(q),
-        dropdown,
-      }),
-    );
-    const fetchFor = (partial: string) => calls.find(c => c.partial === partial);
-    return { calls, searches, fetchFor };
-  }
-  const highlighted = () => document.querySelector('.ei-dropdown-item--selected')?.textContent ?? '';
+  const setup = setupFetches;
 
   /** `status:a` with its values listed, then `c`: the list is held while the next fetch waits. */
   async function typeToHeldList(fetchFor: ReturnType<typeof setup>['fetchFor']) {
@@ -366,5 +372,83 @@ describe('an accept drops the list work queued for the old text', () => {
     calls.forEach(c => c.d.resolve([{ text: 'active' }]));
     await new Promise(r => setTimeout(r, 200));
     expect(dropdownVisible()).toBe(false);
+  });
+});
+
+describe('a caret move drops the list work queued for the old caret', () => {
+  const VALUES = [{ text: 'active' }, { text: 'actual' }];
+
+  /** Types `text`, ending in `status:act`, and waits for that fetch to be under way. */
+  async function typeToPendingFetch(fetchFor: ReturnType<typeof setupFetches>['fetchFor'], text = 'status:act') {
+    await page.elementLocator(editorEl()).click();
+    await userEvent.keyboard(text);
+    expect(await waitFor(() => !!fetchFor('act'))).toBe(true);
+  }
+
+  /** The values arrive after the move: no list, and Enter searches the text as typed. */
+  async function expectNoLateList(s: ReturnType<typeof setupFetches>, text = 'status:act') {
+    s.fetchFor('act')!.d.resolve(VALUES);
+    await new Promise(r => setTimeout(r, 200));
+    expect(dropdownVisible()).toBe(false);
+    await userEvent.keyboard('{Enter}');
+    expect(await waitFor(() => s.searches.length === 1)).toBe(true);
+    expect(s.searches[0]).toBe(text);
+  }
+
+  // No list is up while the fetch is pending: the spinner is `loadingDelay` away
+  const QUIET: [string, DropdownConfig][] = [
+    ["open: 'input'", { open: 'input', loadingDelay: 5000 }],
+    ['onNavigation: false', { onNavigation: false, loadingDelay: 5000 }],
+  ];
+  for (const [name, dropdown] of QUIET) {
+    it(`Home with a fetch pending (${name}): its values open no list`, async () => {
+      const s = setupFetches(dropdown);
+      await typeToPendingFetch(s.fetchFor);
+      expect(dropdownVisible()).toBe(false);
+      await userEvent.keyboard('{Home}');
+      await expectNoLateList(s);
+    });
+  }
+
+  it("a click with a fetch pending (open: 'input'): its values open no list", async () => {
+    const s = setupFetches({ open: 'input', loadingDelay: 5000 });
+    await typeToPendingFetch(s.fetchFor);
+    await userEvent.click(editorEl(), { position: { x: 3, y: 8 } });
+    await expectNoLateList(s);
+  });
+
+  it('an open callback refusing the move: the fetch pending opens no list after it', async () => {
+    const s = setupFetches({ open: (ctx: DropdownOpenContext) => (ctx.trigger === 'navigation' ? false : null) });
+    await typeToPendingFetch(s.fetchFor);
+    expect(await waitFor(() => dropdownText().includes('Searching'))).toBe(true);
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(await waitFor(() => !dropdownVisible())).toBe(true);
+    await expectNoLateList(s);
+  });
+
+  it('Up to another line with a fetch pending: its values open no list', async () => {
+    const s = setupFetches({ loadingDelay: 5000 });
+    await typeToPendingFetch(s.fetchFor, 'source:x{Shift>}{Enter}{/Shift}status:act');
+    expect(dropdownVisible()).toBe(false);
+    await userEvent.keyboard('{ArrowUp}');
+    await expectNoLateList(s, 'source:x\nstatus:act');
+  });
+
+  // Focus moves no caret: what the app asks for right after it is not dropped
+  it("focus then api.openDropdown() opens the list in 'input' mode", async () => {
+    const { getApi } = setupFetches({ open: 'input' });
+    getApi().focus();
+    getApi().openDropdown();
+    expect(await waitFor(() => dropdownVisible() && dropdownText().includes('Status'))).toBe(true);
+  });
+
+  it('focus then api.openDropdown() outlives an open callback that refuses the focus', async () => {
+    const s = setupFetches({ open: (ctx: DropdownOpenContext) => (ctx.source === 'focus' ? false : null) }, { defaultValue: 'status:act' });
+    s.getApi().focus();
+    s.getApi().setSelection(10, 10);
+    s.getApi().openDropdown();
+    expect(await waitFor(() => !!s.fetchFor('act'))).toBe(true);
+    s.fetchFor('act')!.d.resolve(VALUES);
+    expect(await waitFor(() => dropdownVisible() && dropdownText().includes('active'))).toBe(true);
   });
 });

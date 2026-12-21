@@ -5,6 +5,8 @@
 ### Fixes
 
 - **The list no longer comes back after an accept** — Accepting a suggestion now cancels the value fetch still pending for the text before it, so its results cannot reopen the list after the accept or after Enter's search.
+- **A caret move no longer lets a pending list open** — Moving the caret (arrow keys, Home, End, a click) while a value fetch is pending now cancels it where it was left running: with `open: 'input'` or `onNavigation: false` and a `loadingDelay`, and when an `open` callback refuses the move. Its values used to open a list at the new caret, where Enter could replace the wrong text.
+- **Up and Down are followed as caret moves** — With no list to take them, the component now reads the new caret, so the active filter mark follows and a pending fetch is dropped; they still open no list.
 
 ## 0.28.1 — 2026-12-21
 

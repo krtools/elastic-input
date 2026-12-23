@@ -179,7 +179,7 @@ describe('simple mode: Tab and focus', () => {
   it('focus by Tab selects the first box’s value', async () => {
     const h = await setup('status:active a:1', null);
     q('#before')!.focus();
-    await key('{Tab}', 200);
+    await key('{Tab}'); // the landing is a frame after the focus: wait for the frame, not for a time
     expect(document.activeElement).toBe(h.editorEl);
     expect(sel(h)).toEqual({ start: 7, end: 13 });
   });
@@ -187,7 +187,7 @@ describe('simple mode: Tab and focus', () => {
   it('focus by Shift+Tab and by api.focus() puts the caret at the end', async () => {
     const h = await setup('status:active a:1 ', null);
     q('#after')!.focus();
-    await key('{Shift>}{Tab}{/Shift}', 200);
+    await key('{Shift>}{Tab}{/Shift}');
     expect(document.activeElement).toBe(h.editorEl);
     expect(sel(h)).toEqual(caret(18));
     q('#before')!.focus();

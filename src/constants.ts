@@ -28,6 +28,10 @@ export const DEFAULT_COLORS: Required<ColorConfig> = {
   regexText: '#0a3069',
   matchedParenBg: '#fff3cd',
   warning: '#d4a72c',
+  boxLabel: '#888888',
+  boxRemove: '#aaaaaa',
+  boxActive: '#555555',
+  boxSelected: '#cfe4ff',
   valueTypes: {},
 };
 
@@ -59,6 +63,10 @@ export const DARK_COLORS: Required<ColorConfig> = {
   regexText: '#a5d6ff',
   matchedParenBg: '#3d3222',
   warning: '#e3b341',
+  boxLabel: '#8b949e',
+  boxRemove: '#6e7681',
+  boxActive: '#c9d1d9',
+  boxSelected: '#1f3a5f',
   valueTypes: {},
 };
 

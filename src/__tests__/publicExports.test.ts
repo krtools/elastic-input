@@ -12,6 +12,8 @@ describe('public exports', () => {
     expect(typeof lib.isQueryValid).toBe('function');
     expect(typeof lib.atTermBoundary).toBe('function');
     expect(typeof lib.defaultFilterFields).toBe('function');
+    expect(typeof lib.stripRedundantParens).toBe('function');
+    expect(typeof lib.collectBoxes).toBe('function');
   });
 
   it('utilities work through the package entry', () => {

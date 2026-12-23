@@ -28,6 +28,11 @@ import { getWordSpanBetween } from '../utils/wordRange';
 import { startRangeDrag } from '../utils/rangeDrag';
 import { wantsHighlight } from '../utils/autoSelect';
 import { collectValueStops, findEndStop, findValueStop } from '../utils/valueNavigation';
+import { buildBoxCss, syncBoxMarks } from '../boxes/boxHtml';
+import { boxAtOffset } from '../boxes/snap';
+import { atFreeEnd } from '../boxes/boxKeys';
+import { useSimpleMode } from '../boxes/useSimpleMode';
+import { collectBoxes, openBox } from '../boxes/collectBoxes';
 import { getCaretRect, getDropdownPosition, capDropdownHeight, adjustFlippedPosition, insertTextAtCursor, insertLineBreakAtCursor, scrollEditorToCaret, DropdownPosition } from '../utils/domUtils';
 import { getPlainText, rendersAs, WRAP_PAIRS, wrapSelection, normalizeTypographicChars, getTokenIndexRange, toSingleLine, atTermBoundary, isOnOperatorToken } from '../utils/textUtils';
 import { getSmartSelectRange } from '../utils/smartSelect';
@@ -247,7 +252,7 @@ const EMPTY_HIGHLIGHT_KEY = highlightKey(null, null);
 
 export function ElasticInput(props: ElasticInputProps) {
   const {
-    fields: fieldsProp, onSearch, onChange, onValidationChange, value, defaultValue,
+    fields: fieldsProp, onSearch: onSearchProp, onChange, onValidationChange, value, defaultValue,
     savedSearches, searchHistory, barActions: barActionsProp, fetchSuggestions: fetchSuggestionsProp,
     colors, styles: stylesPropRaw, placeholder, className, classNames, style,
     dropdown: dropdownConfig, features: featuresConfig,
@@ -256,6 +261,8 @@ export function ElasticInput(props: ElasticInputProps) {
     validateValue,
     parseDate: parseDateProp,
     plainModeLength,
+    mode,
+    boxes: boxesConfig,
     interceptPaste,
     defaultField: defaultFieldProp,
     trailingSpaceOnAccept = true,
@@ -323,18 +330,20 @@ export function ElasticInput(props: ElasticInputProps) {
   // Single-line mode: a newline never survives in the value — each becomes a
   // space (same length, so offsets stay valid; the lexer reads both as whitespace)
   const lineNormalize = React.useCallback((text: string) => multiline ? text : toSingleLine(text), [multiline]);
-  const smartSelectAll = featuresConfig?.smartSelectAll ?? false;
-  const expandSelection = featuresConfig?.expandSelection ?? false;
+  // Simple mode replaces or switches off the selection features (BEHAVIORS §16.13)
+  const simple = mode === 'simple';
+  const smartSelectAll = !simple && (featuresConfig?.smartSelectAll ?? false);
+  const expandSelection = !simple && (featuresConfig?.expandSelection ?? false);
   const wildcardWrap = featuresConfig?.wildcardWrap ?? false;
   const clauseNavigation = featuresConfig?.clauseNavigation ?? false;
-  const valueNavigation = featuresConfig?.valueNavigation ?? false;
+  const valueNavigation = simple ? false : featuresConfig?.valueNavigation ?? false;
   const valueNavSelect = typeof valueNavigation === 'object' ? valueNavigation.select ?? 'value' : 'value';
   const valueNavContiguous = typeof valueNavigation === 'object' ? (valueNavigation.contiguousTerms ?? false) : false;
   const valueNavEnd = typeof valueNavigation === 'object' ? (valueNavigation.end ?? false) : false;
-  const selectAllOnTabFocus = featuresConfig?.selectAllOnTabFocus ?? false;
+  const selectAllOnTabFocus = !simple && (featuresConfig?.selectAllOnTabFocus ?? false);
   const datePickerWheelNavigation = featuresConfig?.datePickerWheelNavigation ?? false;
   const formatQueryConfig = featuresConfig?.formatQuery;
-  const enableFormatQuery = !!formatQueryConfig;
+  const enableFormatQuery = !simple && !!formatQueryConfig;
   const formatQueryOptions = typeof formatQueryConfig === 'object' ? formatQueryConfig : undefined;
   const lexerOptions = React.useMemo(() => ({
     savedSearches: enableSavedSearches,
@@ -455,6 +464,7 @@ export function ElasticInput(props: ElasticInputProps) {
   // (:focus-visible can't distinguish modality for editable elements).
   const lastPointerDownRef = React.useRef(0);
   const lastTabKeyRef = React.useRef(0);
+  const lastTabShiftRef = React.useRef(false);
   const datePickerInitRef = React.useRef<DatePickerInit | null>(null);
   const datePickerReplaceRef = React.useRef<{ start: number; end: number } | null>(null);
   // For 'manual' dropdown mode: tracks the context type for which the dropdown
@@ -666,6 +676,9 @@ export function ElasticInput(props: ElasticInputProps) {
   const HIGHLIGHT_DEBOUNCE_THRESHOLD = 80;
   const HIGHLIGHT_DEBOUNCE_MS = 60;
 
+  // Simple mode: the inline CSS of a box's parts; null in editor mode
+  const boxCss = React.useMemo(() => simple ? buildBoxCss(mergeColors(colors)) : null, [simple, colors]);
+
   // The editor's HTML for a caret position: paren match, per-type colours and
   // the filter the caret is in (§9.5.7). Remembers the caret-dependent parts
   // so the caret-move effect can skip a rebuild that would change nothing.
@@ -674,14 +687,19 @@ export function ElasticInput(props: ElasticInputProps) {
     const match = findMatchingParen(tokens, offset);
     const clause = getActiveClauseRangeAtOffset(ast, offset);
     highlightKeyRef.current = highlightKey(match, clause);
+    const text = boxCss ? tokens.map(t => t.value).join('') : '';
+    const boxes = boxCss ? collectBoxes(ast, text) : null;
     return buildHighlightedHTML(tokens, colors, {
       cursorOffset: offset,
       tokenClassName: classNames?.token,
       fieldTypeMap,
       activeClause: clause,
       activeClauseClassName: classNames?.activeClause,
+      boxes: boxes && boxCss
+        ? { list: boxes, css: boxCss, active: boxAtOffset(boxes, offset), open: openBox(boxes, text, offset) }
+        : undefined,
     });
-  }, [colors, classNames?.token, classNames?.activeClause, fieldTypeMap]);
+  }, [colors, classNames?.token, classNames?.activeClause, fieldTypeMap, boxCss]);
 
   const applyHighlight = React.useCallback((tokens: Token[], ast: ASTNode | null, offset: number) => {
     if (!editorRef.current) return;
@@ -889,6 +907,11 @@ export function ElasticInput(props: ElasticInputProps) {
       selectionStart: offset,
       selectionEnd: selEnd ?? offset,
     });
+    // Simple mode: no row is highlighted where the next filter is typed, whatever
+    // `autoSelect` says, so Tab leaves the input from there and Enter searches
+    const freeEnd = simple && atFreeEnd(currentValueRef.current, offset, selEnd);
+    const highlight = (context: DropdownOpenContext['context'], suggestions: DropdownOpenContext['suggestions']): number =>
+      !freeEnd && wantsHighlight(autoSelect, openCtx(context, suggestions)) ? 0 : -1;
     if (dropdownOpenIsCallback) {
       const decision = dropdownOpen(openCtx(result.context, result.suggestions));
       if (decision === false) {
@@ -1090,7 +1113,7 @@ export function ElasticInput(props: ElasticInputProps) {
         setSuggestions(newSuggestions);
         if (!dropdownAlignToInput) setShowDropdown(false);
         setShowDatePicker(false);
-        setSelectedSuggestionIndex(wantsHighlight(autoSelect, openCtx(result.context, newSuggestions)) ? 0 : -1);
+        setSelectedSuggestionIndex(highlight(result.context, newSuggestions));
         setAutocompleteContext(contextType);
         showDropdownAtPosition(newSuggestions.length * 32, 300);
       } else {
@@ -1142,7 +1165,7 @@ export function ElasticInput(props: ElasticInputProps) {
               mapped = [...mapped, ...fieldSuggs].slice(0, effectiveMaxSuggestions);
             }
             setSuggestions(mapped);
-            setSelectedSuggestionIndex(wantsHighlight(autoSelect, openCtx(result.context, mapped)) ? 0 : -1);
+            setSelectedSuggestionIndex(highlight(result.context, mapped));
             showDropdownAtPosition(mapped.length * 32, 300);
           } else {
             // No async results — try renderNoResults (only with a non-empty partial),
@@ -1157,7 +1180,7 @@ export function ElasticInput(props: ElasticInputProps) {
               );
               if (hintSuggestions.length > 0) {
                 setSuggestions(hintSuggestions);
-                setSelectedSuggestionIndex(wantsHighlight(autoSelect, openCtx(syncResult.context, hintSuggestions)) ? 0 : -1);
+                setSelectedSuggestionIndex(highlight(syncResult.context, hintSuggestions));
                 showDropdownAtPosition(hintSuggestions.length * 32, 300);
               } else if (!tryShowNoResults(syncResult.context)) {
                 setShowDropdown(false);
@@ -1185,7 +1208,7 @@ export function ElasticInput(props: ElasticInputProps) {
         }
       }, debounceMs);
     }
-  }, [fetchSuggestionsProp, savedSearches, searchHistory, suggestDebounceMs, applyFieldHint, showDropdownAtPosition, dropdownAlignToInput, dropdownOpen, dropdownOpenIsCallback, dropdownMode, showOperators, effectiveMaxSuggestions, loadingDelay, autoSelect, tryShowNoResults, cancelPendingDropdownShow, cancelPendingList, isPlainLength, defaultFieldConfig, engineRef, parseDateProp]);
+  }, [fetchSuggestionsProp, savedSearches, searchHistory, suggestDebounceMs, applyFieldHint, showDropdownAtPosition, dropdownAlignToInput, dropdownOpen, dropdownOpenIsCallback, dropdownMode, showOperators, effectiveMaxSuggestions, loadingDelay, autoSelect, simple, tryShowNoResults, cancelPendingDropdownShow, cancelPendingList, isPlainLength, defaultFieldConfig, engineRef, parseDateProp]);
 
   // Keep the ref current so processInput always calls the latest version
   // eslint-disable-next-line react-hooks/refs -- latest-value ref pattern (see validateValueRef above)
@@ -1339,6 +1362,44 @@ export function ElasticInput(props: ElasticInputProps) {
     }
   }, [recordUndoEntry, cancelPendingList, lineNormalize, isPlainLength, applyPlainValue, renderHighlight, onChange, onValidationChange, defaultFieldName, lexerOptions, parseDateProp, validatorRef]);
 
+  // Simple mode (BEHAVIORS §16): the box rules, beside the editor's own handling
+  const { enabled: boxesEnabled, keyDown: boxKeyDown, mouseDown: boxMouseDown, click: boxClick, focusLanding: boxFocusLanding, accept: boxAccept, onSearch, widen: boxWiden } = useSimpleMode({
+    css: boxCss,
+    editorRef,
+    getText: () => currentValueRef.current,
+    getAst: () => stateRef.current.ast,
+    isComposing: () => isComposingRef.current,
+    hasUnprocessedInput,
+    applyEdit: (newValue, caret, typing, then) => {
+      if (typing) setDropdownTrigger('input', 'typing');
+      applyNewValue(newValue, caret, typing ? toks => updateSuggestionsFromTokens(toks, caret) : then);
+    },
+    // Blurred, the caret is left alone: placing one would focus the editor
+    replaceText: (newValue, caret) => {
+      if (document.activeElement === editorRef.current) {
+        applyNewValue(newValue, caret);
+      } else {
+        currentValueRef.current = newValue;
+        recordUndoEntry(newValue, newValue.length);
+        processInput(newValue, false);
+      }
+    },
+    closeList: closeDropdown,
+    onSelection: (start, end, how) => {
+      setCursorOffset(start);
+      setSelectionEnd(end);
+      if (editorRef.current) scrollEditorToCaret(editorRef.current);
+      if (how === 'edit') return;
+      const toks = stateRef.current.tokens;
+      const [si, ei] = getTokenIndexRange(toks, start, end);
+      // Several tokens have no one context, so no list (§5.5)
+      if (start !== end && si !== ei) closeDropdown();
+      else triggerSuggestionsFromNavigation(toks, start, end, how === 'landing' ? { ignorePartial: true, source: 'valueNavigation' } : { source: how === 'click' ? 'click' : 'arrowKeys' });
+    },
+    onSearch: onSearchProp,
+    config: boxesConfig,
+  });
+
   // Menu entries "Saved searches" / "History": insert the trigger at the caret
   // (replacing a selection) as typing it would, then show its list in the
   // sheet. The trigger must start a term, so it gets a space on the side(s)
@@ -1347,8 +1408,10 @@ export function ElasticInput(props: ElasticInputProps) {
   const insertTrigger = React.useCallback((ch: '#' | '!') => {
     const s = stateRef.current;
     const text = currentValueRef.current;
-    const start = s.cursorOffset >= 0 ? Math.min(s.cursorOffset, s.selectionEnd) : text.length;
-    const end = s.cursorOffset >= 0 ? Math.max(s.cursorOffset, s.selectionEnd) : text.length;
+    // Simple mode: at the end of the text, where the next filter goes. At the caret it would split a box
+    const atCaret = s.cursorOffset >= 0 && !boxesEnabled;
+    const start = atCaret ? Math.min(s.cursorOffset, s.selectionEnd) : text.length;
+    const end = atCaret ? Math.max(s.cursorOffset, s.selectionEnd) : text.length;
     const before = text.slice(0, start);
     const after = text.slice(end);
     const pre = before && !/[\s(]$/.test(before) ? ' ' : '';
@@ -1359,7 +1422,7 @@ export function ElasticInput(props: ElasticInputProps) {
       setSheetOpen(true);
       setMenuOpen(false);
     });
-  }, [applyNewValue, requestSuggestions]);
+  }, [applyNewValue, requestSuggestions, boxesEnabled]);
 
   const acceptSuggestion = React.useCallback((
     suggestion: Suggestion,
@@ -1380,6 +1443,8 @@ export function ElasticInput(props: ElasticInputProps) {
     const ctx = s.autocompleteContext;
     const isCompleteTerm = ctx === 'FIELD_VALUE' || ctx === 'SAVED_SEARCH' || ctx === 'HISTORY_REF';
     const shouldSubmit = !isTriggerHint && key === 'Enter' && ctx === 'FIELD_VALUE';
+    // Simple mode's submit reads the event's key, a frame after React 16 has released it
+    if (simple && shouldSubmit) triggerEvent?.persist();
     const replaceStart = isTriggerHint ? suggestion.replaceStart : Math.min(suggestion.replaceStart, s.cursorOffset);
     const replaceEnd = Math.max(suggestion.replaceEnd, s.selectionEnd);
 
@@ -1443,19 +1508,23 @@ export function ElasticInput(props: ElasticInputProps) {
     const newValue = before + suggestion.text + trailingSpace + finalAfter;
     const newCursorPos = before.length + suggestion.text.length + trailingSpace.length;
 
-    applyNewValue(newValue, newCursorPos, (newTokens, newAst) => {
+    // Simple mode passes the text as it has settled, and reads the rest live
+    const finish = (value: string, caret: number, newTokens = stateRef.current.tokens, newAst = stateRef.current.ast) => {
       if (afterAccept) {
-        afterAccept(newValue, newAst);
+        afterAccept(value, newAst);
       } else if (shouldSubmit) {
         setSheetOpen(false);
-        if (onSearch) onSearch(newValue, newAst, triggerEvent);
-      } else if (isInternalNode(document.activeElement) && currentValueRef.current === newValue) {
+        if (onSearch) onSearch(value, newAst, triggerEvent);
+      } else if (isInternalNode(document.activeElement) && currentValueRef.current === value) {
         // A frame has passed. After a blur in it the list stays closed, and
         // text typed in it already has its own list.
-        updateSuggestionsFromTokens(newTokens, newCursorPos);
+        updateSuggestionsFromTokens(newTokens, caret);
       }
-    });
-  }, [applyNewValue, updateSuggestionsFromTokens, onSearch, onAcceptSuggestion, trailingSpaceOnAccept, isInternalNode]);
+    };
+    // Simple mode: a value taken is done with, so the caret goes to the end of the text
+    if (isCompleteTerm && boxAccept(newValue, finish)) return;
+    applyNewValue(newValue, newCursorPos, (newTokens, newAst) => finish(newValue, newCursorPos, newTokens, newAst));
+  }, [applyNewValue, updateSuggestionsFromTokens, onSearch, onAcceptSuggestion, trailingSpaceOnAccept, isInternalNode, simple, boxAccept]);
 
   // Stable, so the memoized suggestion rows skip re-rendering on a selection change
   const acceptFromDropdown = React.useCallback((suggestion: Suggestion, e: React.MouseEvent) => {
@@ -1540,7 +1609,13 @@ export function ElasticInput(props: ElasticInputProps) {
           recordUndoEntry(v, v.length);
           processInput(v, false);
         },
-        focus: () => editorRef.current?.focus(),
+        focus: () => {
+          const editor = editorRef.current;
+          if (!editor) return;
+          const had = document.activeElement === editor;
+          editor.focus();
+          if (!had) boxFocusLanding('end'); // simple mode: the place to add a filter
+        },
         blur: () => editorRef.current?.blur(),
         // DOM truth rather than isFocused state, which lags a render behind
         isFocused: (scope: 'component' | 'editor' = 'component') => scope === 'editor'
@@ -1646,7 +1721,7 @@ export function ElasticInput(props: ElasticInputProps) {
     };
     apiRef.current = api; // the bar's menu actions use it too
     if (inputRef) inputRef(api);
-  }, [inputRef, processInput, acceptSuggestion, closeDropdown, requestSuggestions, onSearch, onValidationChange, recordUndoEntry, isInternalNode, lineNormalize, selectionMemory]);
+  }, [inputRef, processInput, acceptSuggestion, closeDropdown, requestSuggestions, onSearch, onValidationChange, recordUndoEntry, isInternalNode, lineNormalize, selectionMemory, boxFocusLanding]);
 
   // Process initial value
   React.useEffect(() => {
@@ -1837,10 +1912,13 @@ export function ElasticInput(props: ElasticInputProps) {
   // counts as a Tab only when it follows a Tab keydown. Focus with neither
   // (the window regaining focus, api.focus()) restores the caret as-is.
   React.useEffect(() => {
-    if (!selectAllOnTabFocus) return;
+    if (!selectAllOnTabFocus && !simple) return;
     const onPointerDown = () => { lastPointerDownRef.current = Date.now(); };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) lastTabKeyRef.current = Date.now();
+      if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        lastTabKeyRef.current = Date.now();
+        lastTabShiftRef.current = e.shiftKey;
+      }
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
@@ -1848,7 +1926,7 @@ export function ElasticInput(props: ElasticInputProps) {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [selectAllOnTabFocus]);
+  }, [selectAllOnTabFocus, simple]);
 
   // Close dropdown when the editor is scrolled (wheel, scrollbar drag, touch swipe)
   React.useEffect(() => {
@@ -1898,6 +1976,7 @@ export function ElasticInput(props: ElasticInputProps) {
     // would wipe the selection a blurred editor keeps, and with it the caret a
     // refocus (Tab away and back) returns to.
     if (!domFocused && !optionsChanged) {
+      if (boxCss) syncBoxMarks(editor, boxCss, null, null);
       if (highlightKeyRef.current !== EMPTY_HIGHLIGHT_KEY) {
         clearCaretMarks(editor, classNames?.activeClause);
         highlightKeyRef.current = EMPTY_HIGHLIGHT_KEY;
@@ -1917,7 +1996,7 @@ export function ElasticInput(props: ElasticInputProps) {
     if (domFocused && savedOffset >= 0) {
       setCaretCharOffset(editor, savedOffset);
     }
-  }, [cursorOffset, selectionEnd, isFocused, renderHighlight, classNames?.activeClause, hasUnprocessedInput]);
+  }, [cursorOffset, selectionEnd, isFocused, renderHighlight, classNames?.activeClause, hasUnprocessedInput, boxCss]);
 
   // collapseOnBlur: swap <br> ↔ space when collapsed state changes
   const isCollapsed = collapseOnBlur && !isFocused;
@@ -2075,6 +2154,9 @@ export function ElasticInput(props: ElasticInputProps) {
     const s = stateRef.current;
     // Physical key code — immune to Alt/Option character remapping on macOS
     const code = e.nativeEvent.code;
+
+    // Simple mode: typing, arrows, deletion and Ctrl+A at the edges of a box
+    if (boxKeyDown(e, 'other')) return;
 
     // Alt+Shift+F — format query (opt-in via features.formatQuery)
     if (enableFormatQuery && code === 'KeyF' && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -2435,6 +2517,8 @@ export function ElasticInput(props: ElasticInputProps) {
             }
             return;
           }
+          // Simple mode: Shift+Tab walks back and takes no suggestion
+          if (simple && e.shiftKey) break;
           // Default Tab behavior: accept suggestion if selected
           if (s.selectedSuggestionIndex >= 0) {
             const selected = s.suggestions[s.selectedSuggestionIndex];
@@ -2448,6 +2532,8 @@ export function ElasticInput(props: ElasticInputProps) {
               break;
             }
             if (selected.type === 'hint' && selected.text !== '#' && selected.text !== '!') {
+              // Simple mode: a hint is not a pick, so Tab walks on as with nothing highlighted
+              if (simple) break;
               // Exit the value: caret to the end of its token, then the same
               // trailing space an accept adds — never a space inside the token (§7.10)
               e.preventDefault();
@@ -2477,6 +2563,8 @@ export function ElasticInput(props: ElasticInputProps) {
       }
     }
 
+    if (boxKeyDown(e, 'homeEnd')) return;
+
     // Tab with no dropdown — onTab intercepts if provided
     if (e.key === 'Tab' && onTabProp) {
       e.preventDefault();
@@ -2501,6 +2589,9 @@ export function ElasticInput(props: ElasticInputProps) {
         return;
       }
     }
+
+    // Simple mode: Tab walks the boxes' value regions, then the end of the text
+    if (boxKeyDown(e, 'tab')) return;
 
     // Tab / Shift+Tab between values (§14): a highlighted suggestion was taken
     // above and onTab took over entirely; with nothing that way, the browser
@@ -2574,7 +2665,7 @@ export function ElasticInput(props: ElasticInputProps) {
       if (onSearch) onSearch(currentValueRef.current, s.ast, e);
       return;
     }
-  }, [onSearch, closeDropdown, acceptSuggestion, applyNewValue, restoreUndoEntry, isPlainLength, applyPlainValue, multiline, requestSuggestions, updateSuggestionsFromTokens, onKeyDownProp, onTabProp, smartSelectAll, expandSelection, clauseNavigation, valueNavigation, valueNavSelect, valueNavContiguous, valueNavEnd, triggerSuggestionsFromNavigation, homeEndKeys, getDropdownPageSize, enableFormatQuery, renderHighlight, defaultFieldName, formatQueryOptions, lexerOptions, onChange, onValidationChange, parseDateProp, processInput, validatorRef, wildcardWrap, trailingSpaceOnAccept]);
+  }, [onSearch, closeDropdown, acceptSuggestion, applyNewValue, restoreUndoEntry, isPlainLength, applyPlainValue, multiline, requestSuggestions, updateSuggestionsFromTokens, onKeyDownProp, onTabProp, smartSelectAll, expandSelection, clauseNavigation, valueNavigation, valueNavSelect, valueNavContiguous, valueNavEnd, triggerSuggestionsFromNavigation, homeEndKeys, getDropdownPageSize, enableFormatQuery, renderHighlight, defaultFieldName, formatQueryOptions, lexerOptions, onChange, onValidationChange, parseDateProp, processInput, validatorRef, wildcardWrap, trailingSpaceOnAccept, boxKeyDown, simple]);
 
   const handleKeyUp = React.useCallback((e: React.KeyboardEvent) => {
     // If the keydown was consumed by dropdown navigation, don't treat keyup as a text cursor move
@@ -2610,9 +2701,10 @@ export function ElasticInput(props: ElasticInputProps) {
     if (e.target !== editorRef.current) return;
     selectionMemory.restore();
     // Focus right after a Tab keydown, with no pointerdown since = Tab/Shift+Tab
-    const selectAll = selectAllOnTabFocus && fromOutside &&
+    const byTab = fromOutside &&
       Date.now() - lastTabKeyRef.current < 300 &&
       lastTabKeyRef.current > lastPointerDownRef.current;
+    const selectAll = selectAllOnTabFocus && byTab;
     // Defer suggestion update so isFocused state is committed
     const id = requestAnimationFrame(() => {
       rafIdsRef.current.delete(id);
@@ -2628,6 +2720,15 @@ export function ElasticInput(props: ElasticInputProps) {
         return;
       }
       const toks = stateRef.current.tokens;
+      if (byTab && boxesEnabled && toks.length > 0) {
+        // Simple mode: Tab in selects the first box's value, Shift+Tab in goes to the end
+        boxFocusLanding(lastTabShiftRef.current ? 'end' : 'tab');
+        const sel = getSelectionCharRange(editorRef.current);
+        setCursorOffset(sel.start);
+        setSelectionEnd(sel.end);
+        triggerSuggestionsFromNavigation(toks, sel.start, sel.end, { ignorePartial: sel.end > sel.start, source: 'focus' });
+        return;
+      }
       // Restore the selection from the DOM (blur teardown sets cursorOffset to
       // -1): the whole range, which may have been set since the focus event
       const sel = toks.length > 0 ? getSelectionCharRange(editorRef.current) : { start: 0, end: 0 };
@@ -2637,7 +2738,7 @@ export function ElasticInput(props: ElasticInputProps) {
       triggerSuggestionsFromNavigation(toks, offset, undefined, { source: 'focus' });
     });
     rafIdsRef.current.add(id);
-  }, [isInternalNode, triggerSuggestionsFromNavigation, onFocusProp, selectAllOnTabFocus, closeDropdown, selectionMemory]);
+  }, [isInternalNode, triggerSuggestionsFromNavigation, onFocusProp, selectAllOnTabFocus, closeDropdown, selectionMemory, boxesEnabled, boxFocusLanding]);
 
   const handleBlur = React.useCallback((e: React.FocusEvent) => {
     // Focus moving to another part of the component (a slot button, the
@@ -2704,6 +2805,7 @@ export function ElasticInput(props: ElasticInputProps) {
 
   const handleMouseDown = React.useCallback((e: React.MouseEvent) => {
     const editor = editorRef.current;
+    if (boxMouseDown(e)) return; // simple mode: a ×, or a triple-click on a box
     if (!editor || (e.detail !== 2 && e.detail !== 3)) return;
     const text = currentValueRef.current;
     const ast = stateRef.current.ast;
@@ -2737,7 +2839,12 @@ export function ElasticInput(props: ElasticInputProps) {
     if (!cancel) return; // no clause there: the browser's own triple-click
     dragCancelRef.current = cancel;
     e.preventDefault();
-  }, [syncSelectionState, closeDropdown]);
+  }, [syncSelectionState, closeDropdown, boxMouseDown]);
+
+  // Simple mode takes a click on a × or past the last box, and snaps the caret
+  const handleClick = React.useCallback((e: React.MouseEvent) => {
+    if (!boxClick(e)) syncSelectionState();
+  }, [boxClick, syncSelectionState]);
 
   const doPaste = React.useCallback((text: string) => {
     // Break typing group so paste is its own undo entry
@@ -2746,10 +2853,11 @@ export function ElasticInput(props: ElasticInputProps) {
       typingGroupTimerRef.current = null;
     }
 
-    // Insert text at cursor, replacing any selection
+    // Insert text at cursor, replacing any selection (simple mode: whole boxes, when it spans them)
+    boxWiden();
     insertTextAtCursor(text);
     handleInput();
-  }, [handleInput]);
+  }, [handleInput, boxWiden]);
 
   const handlePaste = React.useCallback((e: React.ClipboardEvent) => {
     e.preventDefault();
@@ -2785,10 +2893,12 @@ export function ElasticInput(props: ElasticInputProps) {
     return true;
   }, []);
   const handleCopy = React.useCallback((e: React.ClipboardEvent) => { copySelection(e); }, [copySelection]);
-  // The deletion goes through the paste path: one undo step, dropdown re-evaluated
+  // The deletion goes through the paste path: one undo step, dropdown re-evaluated.
+  // Simple mode: a selection that spans boxes is copied and removed as whole boxes.
   const handleCut = React.useCallback((e: React.ClipboardEvent) => {
-    if (copySelection(e)) doPaste('');
-  }, [copySelection, doPaste]);
+    boxWiden();
+    if (copySelection(e) && !boxWiden(true)) doPaste('');
+  }, [copySelection, doPaste, boxWiden]);
 
   // The bar menu's editing row. Phones have no Ctrl+X/C/A, and the native
   // selection toolbar is easy to miss. No Paste: reading the clipboard needs
@@ -2867,11 +2977,17 @@ export function ElasticInput(props: ElasticInputProps) {
     const newValue = before + dateStr + trailingSpace + finalAfter;
     const newCursorPos = before.length + dateStr.length + trailingSpace.length;
 
+    // Simple mode: a date picked is a value taken, so the caret goes to the end of the text
+    if (dateStr.length > 0 && boxAccept(newValue, (_, caret) => {
+      if (editorRef.current) editorRef.current.focus();
+      updateSuggestionsFromTokens(stateRef.current.tokens, caret);
+    })) return;
+
     applyNewValue(newValue, newCursorPos, (newTokens) => {
       if (editorRef.current) editorRef.current.focus();
       updateSuggestionsFromTokens(newTokens, newCursorPos);
     });
-  }, [applyNewValue, updateSuggestionsFromTokens, trailingSpaceOnAccept, onAcceptSuggestion, closeDropdown]);
+  }, [applyNewValue, updateSuggestionsFromTokens, trailingSpaceOnAccept, onAcceptSuggestion, closeDropdown, boxAccept]);
 
   // --- Render ---
 
@@ -2968,7 +3084,7 @@ export function ElasticInput(props: ElasticInputProps) {
           onKeyDown={handleKeyDown}
           onKeyUp={handleKeyUp}
           onMouseDown={handleMouseDown}
-          onClick={syncSelectionState}
+          onClick={handleClick}
           onCopy={handleCopy}
           onCut={handleCut}
           onPaste={handlePaste}

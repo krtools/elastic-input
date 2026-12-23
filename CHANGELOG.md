@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **Simple mode** — `mode="simple"` shows the query as a row of boxes, one per top-level filter, each with a × and its field name as a label. The text is still the query: `value`, `onChange`, `onSearch` and the API are unchanged.
+- **Boxes as big characters** — In simple mode the arrow keys select a box as a whole, Backspace removes it, Shift+Arrow takes more boxes, and Tab walks from value to value and then to the end of the text.
+- **A value stays in its field** — A space typed in a filter's value wraps it in hidden parens, so `status:active lead` is `status:(active lead)`; the parens are stripped again when they group nothing.
+- **`boxes` options** — `tabOnText` chooses what Tab does with a word typed at the end (a free-text box, or a field name), and `toSimple` / `toEditor` rewrite the query when `mode` changes.
+- **`stripRedundantParens(query)`** — New export that removes parens that group nothing: `status:(active)` becomes `status:active`.
+- **`collectBoxes(ast, text)`** — New export listing a query's boxes, with the `Box`, `BoxKind` and `BoxesConfig` types.
+- **Box colours and classes** — `colors.boxLabel`, `boxRemove`, `boxActive` and `boxSelected`, and `ei-box`, `ei-box--active`, `ei-box--selected`, `ei-box--open`, `ei-box__remove`, `ei-box__label`, `ei-box__value`, `ei-box__paren`.
+
+### Demo
+
+- **Simple mode switch** — The options panel has a "Simple mode (boxes)" toggle, the `tabOnText` choice and an example rewrite on switch; `#mode=simple` starts in it.
+
 ## 0.28.2 — 2026-12-21
 
 ### Behavior Changes

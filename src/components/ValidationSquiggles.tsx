@@ -84,22 +84,34 @@ function getOffsetRects(
 
   const editorRect = editor.getBoundingClientRect();
 
-  // getClientRects() returns one rect per line for multi-line ranges
-  const clientRects = range.getClientRects();
-  if (clientRects.length === 0) return [];
-
+  // Measure the text alone, one text node at a time (one rect per line each).
+  // The range's own rects also take in the elements it covers that are not
+  // text: in simple mode a box's ×, which would get an underline of its own.
   // In the editor's content space (its box plus its scroll offsets), so the
   // rects stay valid as it scrolls
   const results: { left: number; top: number; width: number; height: number }[] = [];
-  for (let i = 0; i < clientRects.length; i++) {
-    const r = clientRects[i];
-    if (r.width < 1) continue; // skip zero-width rects
-    results.push({
-      left: r.left - editorRect.left + editor.scrollLeft,
-      top: r.top - editorRect.top + editor.scrollTop,
-      width: Math.max(r.width, 6),
-      height: r.height,
-    });
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  const part = document.createRange();
+  let inside = false;
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (!range.intersectsNode(node)) {
+      if (inside) break;
+      continue;
+    }
+    inside = true;
+    part.setStart(node, node === range.startContainer ? range.startOffset : 0);
+    part.setEnd(node, node === range.endContainer ? range.endOffset : node.length);
+    const clientRects = part.getClientRects();
+    for (let i = 0; i < clientRects.length; i++) {
+      const r = clientRects[i];
+      if (r.width < 1) continue; // skip zero-width rects
+      results.push({
+        left: r.left - editorRect.left + editor.scrollLeft,
+        top: r.top - editorRect.top + editor.scrollTop,
+        width: Math.max(r.width, 6),
+        height: r.height,
+      });
+    }
   }
 
   return results;

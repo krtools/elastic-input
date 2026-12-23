@@ -16,6 +16,7 @@ Built with React functional components and hooks (compatible with React 16.8+), 
 - **Saved searches (`#`)** — reference saved queries by name with autocomplete
 - **History references (`!`)** — recall previous searches with autocomplete
 - **Keyboard-driven** — Tab to accept + continue, Enter to accept + submit, Ctrl+Enter to force submit, arrow keys to navigate
+- **Simple mode** — the same query shown as a row of boxes, one per filter, each with a × and its field name as a label, for users who would rather not read query syntax
 - **Fully configurable** — colors, structural styles, fonts, and layout are all customizable via props
 - **Dark mode ready** — ships with `DARK_COLORS` and `DARK_STYLES` presets
 
@@ -132,6 +133,8 @@ Implicit AND is supported — `status:active level:ERROR` is equivalent to `stat
 | `parseDate` | `(value: string) => Date \| null \| undefined` | — | Custom date parser. When given it decides alone which date values are valid (date math like `now-7d` aside), so it must accept every format you allow, including the `YYYY-MM-DD` the calendar inserts |
 | `plainModeLength` | `number` | — | Character count at which highlighting, autocomplete, and validation are disabled for performance (`0` = always plain) |
 | `interceptPaste` | `(text, event) => string \| null \| Promise<…>` | — | Transform or cancel pasted text before insertion; supports async |
+| `mode` | `'editor' \| 'simple'` | `'editor'` | `'simple'` shows the query as boxes — see [Simple Mode](#simple-mode) |
+| `boxes` | `BoxesConfig` | — | Simple mode's settings (`tabOnText`, `toSimple`, `toEditor`) |
 
 † Needs a stable identity across renders — see [Prop Stability](#prop-stability).
 
@@ -510,6 +513,45 @@ Provide dynamic suggestions for field values. Called for all non-boolean field v
 />
 ```
 
+## Simple Mode
+
+Query syntax is not for everyone. With `mode="simple"` the same query is shown as a row of boxes: one per top-level filter, each with a × that removes it and its field name as a label. Offer it as a toggle and re-render with the prop.
+
+```tsx
+const [simple, setSimple] = useState(true);
+
+<ElasticInput
+  fields={fields}
+  mode={simple ? 'simple' : 'editor'}
+  onSearch={(query) => runSearch(query)}
+/>
+```
+
+**The text is still the query.** `status:active name:(jon smith) free words` shows as `[× status: active] [× name: jon smith] [× free words]`, and `value`, `onChange`, `onSearch` and the API give and take that same string. There is no list of entries to keep in sync, and switching `mode` on a mounted input shows the same text in the other view.
+
+What it does for the user:
+
+- A value is typed as if it were always in parens: a space keeps you in the field (`status:active lead` is `status:(active lead)` in the text). Tab, Enter, the right arrow, a click past the box or a value taken from the list moves on to the next filter.
+- The arrow keys treat boxes as big characters: Left from a value's start selects the box, Backspace removes it, Shift+Arrow takes more boxes. A field name is not editable; remove the box and add another.
+- Tab walks from value to value and then to the end of the text, where the next filter is typed, and leaves the input from there.
+- A filter that was never given a value (`status:`) is removed when the search is submitted.
+
+`boxes` holds the mode's own settings:
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `tabOnText` | `'box' \| 'field'` | `'box'` | What Tab does with a word being typed at the end when no suggestion is highlighted: leave it as a free-text box, or make it a field name (`word:`) with the caret in its empty value |
+| `toSimple` | `(query: string) => string` | — | Rewrites the text when `mode` goes from `'editor'` to `'simple'` |
+| `toEditor` | `(query: string) => string` | — | Rewrites the text when `mode` goes from `'simple'` to `'editor'`, after the parens simple mode added and no longer needs are stripped |
+
+`toSimple` and `toEditor` are called once per switch on a mounted input, never at mount and never on `onChange` or `onSearch`; the result is one undo entry and one `onChange`.
+
+Look: a box has no border. The × and label take `colors.boxLabel`, `boxRemove` and `boxActive` (the box the caret is in, and the × under the pointer); a box selected as a whole shows a pill in `colors.boxSelected`. For a stylesheet there are `ei-box`, `ei-box--active`, `ei-box--selected`, `ei-box--open`, `ei-box__remove`, `ei-box__label`, `ei-box__value` and `ei-box__paren`; the × and label carry an inline `color`, so a rule on them needs `!important`.
+
+Not available in simple mode: `features.expandSelection` and `features.formatQuery`. `smartSelectAll`, `valueNavigation` and `selectAllOnTabFocus` are not read, as the mode has its own Ctrl+A, Tab and focus behaviour. Phones are supported on a best-effort basis (tested on Android): there is no way to select several boxes by touch.
+
+`BEHAVIORS.md` §16 has every rule.
+
 ## Keyboard Shortcuts
 
 | Key | Context | Behavior |
@@ -710,6 +752,22 @@ atTermBoundary('sta', 3);                       // false — mid-word
 
 // The `dropdown.open: 'always'` suppression: caret on AND/OR/NOT or a ~N/^N suffix?
 isOnOperatorToken(new Lexer('a AND b').tokenize(), 3);  // true
+```
+
+Two more come with [simple mode](#simple-mode):
+
+```typescript
+import { stripRedundantParens, collectBoxes, Lexer, Parser } from 'elastic-input';
+
+// Parens that group nothing are removed; what simple mode applies when a box is left
+stripRedundantParens('status:(active ) (x:1)');   // 'status:active x:1'
+stripRedundantParens('status:(a OR b)');          // unchanged: the grouping means something
+
+// The boxes of a query, for debugging: each with its range, its value region and its hidden parens
+const text = 'status:(a b) free words';
+collectBoxes(new Parser(new Lexer(text).tokenize()).parse(), text);
+// [{ kind: 'group', field: 'status', start: 0, end: 12, value: { start: 8, end: 11 }, hidden: [...] },
+//  { kind: 'terms', start: 13, end: 23, value: { start: 13, end: 23 }, hidden: [], tail: 18 }]
 ```
 
 A `dropdown.open` callback can also return a preset name (`'always'`, `'input'`, `'manual'`, `'never'`) to apply the built-in behavior for that evaluation — handle your own cases and fall back to a preset for the rest:

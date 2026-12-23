@@ -38,6 +38,8 @@ The **React layer** (`src/components/ElasticInput.tsx`) orchestrates the pipelin
 - `DateRangePicker` (portal) for date fields
 - `ValidationSquiggles` for error/warning underlines
 
+**Simple mode** (`mode: 'simple'`, BEHAVIORS §16) shows the same text as a row of boxes. Its code sits beside the editor in `src/boxes/`: pure `collectBoxes` (what a box is), `snap` (where a caret or selection may be), `boxKeys` (what a key does) and `normalise`; `boxHtml` for the markup; and the `useSimpleMode` hook, which wires them into `ElasticInput` at a few points. The editor must behave the same when the mode is off.
+
 All styling is **inline** (no CSS files). Colors and structural styles are passed as props (`ColorConfig`, `StyleConfig`) and merged with defaults from `src/constants.ts`.
 
 ## Key Conventions
@@ -61,7 +63,7 @@ No snapshots. Assert on specific values, offsets, and error messages.
 
 `demo/` contains a standalone app with three tabs (CRM, Logs, E-Commerce) showcasing all features. `demo/DemoConfig.ts` has field definitions, mock async data, and the `demoValidateValue` function demonstrating the validation API.
 
-URL hash presets for device checks: `#placement=middle|bottom` pushes the input down the page (keyboard-overlap checks); `#presentation=sheet|floating`, `#barPlacement=inline` and `#maxHeight=80px|160px` (a scrolling editor) preset those options.
+URL hash presets for device checks: `#placement=middle|bottom` pushes the input down the page (keyboard-overlap checks); `#presentation=sheet|floating`, `#barPlacement=inline` and `#maxHeight=80px|160px` (a scrolling editor) preset those options. `#mode=simple` starts in simple mode (boxes).
 
 ## Phone testing
 

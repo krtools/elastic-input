@@ -28,6 +28,9 @@ export { extractValues } from './utils/extractValues';
 export type { ExtractedValue, ExtractedValueKind } from './utils/extractValues';
 export { formatQuery } from './utils/formatQuery';
 export type { FormatQueryOptions } from './utils/formatQuery';
+export { stripRedundantParens } from './utils/stripRedundantParens';
+export { collectBoxes } from './boxes/collectBoxes';
+export type { Box, BoxKind } from './boxes/collectBoxes';
 export { normalizeTypographicChars, atTermBoundary, isOnOperatorToken } from './utils/textUtils';
 export { validateDate } from './validation/dateValidator';
 export type { ParseDateFn } from './validation/dateValidator';
@@ -67,6 +70,7 @@ export type {
   AutoSelectPreset,
   AutoSelectProp,
   FeaturesConfig,
+  BoxesConfig,
   ClassNamesConfig,
   DefaultFieldConfig,
   InputStatus,

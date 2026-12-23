@@ -1660,6 +1660,8 @@ The *filter* the caret is in is marked so a user can see which filter the value 
 | `parseDate` | `(value: string) => Date \| null \| undefined` | — | Custom date parser: decides alone which date values are valid (§9.17); also places the date picker |
 | `plainModeLength` | `number` | — | Character count threshold; when exceeded, the input degrades to plain text (no highlighting, autocomplete, or validation). Omit to disable; `0` = always plain. |
 | `interceptPaste` | `(text, event) => string \| null \| Promise<…>` | — | Intercept paste before insertion; see §7.14 |
+| `mode` | `'editor' \| 'simple'` | `'editor'` | `'simple'` shows the query as a row of boxes, one per top-level filter; the text is still the query. See §16 |
+| `boxes` | `BoxesConfig` | — | Simple mode's settings: `tabOnText` (§16.8), `toSimple` and `toEditor` (§16.11). Not read in editor mode |
 | `defaultField` | `string \| DefaultFieldConfig` | — | Implicit field for bare terms; see §4.11 |
 
 #### `DropdownConfig` Sub-Properties
@@ -1885,6 +1887,8 @@ Phones and tablets get the same component with a few adjustments:
 - **44px dropdown rows on coarse pointers:** the floating dropdown passes `itemMinHeight: 44` to its rows when `(pointer: coarse)` matches (tablets, landscape phones), so a row is a finger-sized target; the sheet uses 48px. (`SuggestionItems.test.ts` → "applies minHeight to every row (finger-sized rows on touch devices)", "leaves the row height alone without minHeight (the pointer dropdown)")
 - **Finger-sized date picker on coarse pointers:** the picker (floating or in the sheet) renders with `touch` when `(pointer: coarse)` matches — 42px day cells at 16px, 44px month arrows and label, a 40px Single/Range toggle and 44px preset rows (`getDatePickerStyle(colors, styles, touch)`; `DatePickerTouch.test.ts` → "keeps the pointer sizes by default", "grows the controls to finger size for coarse pointers")
 
+- **Simple mode on touch** has its own notes in §16.12: the box rules are also applied from `beforeinput`, since an on-screen keyboard's `keydown` names no key for a character.
+
 - **Tests:** `MobileInput.browser.test.tsx` → "turns off autocapitalize/autocorrect and labels the return key Search", "a touch tap on the error shows the message and keeps it until the next tap", "a tapped-open tooltip sits above the line, clear of the finger and the caret handle", "falls back to below the caret handle when there is no room above", "typing dismisses a tapped-open tooltip", "a mouse tap (pointerType mouse) changes nothing — hover still rules", "getVisibleViewport reports the visual viewport", "flips above the caret when the visible area (not innerHeight) has no room below", "reports the space on the chosen side, and picks the roomier side when neither fits", "keeps the dropdown inside a narrow visible width"; `dropdownPosition.test.ts` → "adjustFlippedPosition with the on-screen keyboard up"; `InlineStyles.test.ts` → "resolveTouchStyles"
 
 ## 11. Undo / Redo
@@ -1973,6 +1977,8 @@ All elements receive static `ei-*` classes unconditionally. These are always pre
 | Match highlight | `ei-highlight-match` |
 | Token span | `ei-token ei-token--{type}` |
 | Active clause | `ei-clause--active` (+ `classNames.activeClause`) on every span of the filter the caret is in (§9.5.7) |
+| Simple mode: a box | `ei-box`, with `ei-box--active` (the caret is in it), `ei-box--selected` (selected as a whole) and `ei-box--open` (the word being typed, no × yet) (§16.2) |
+| Simple mode: parts of a box | `ei-box__remove` (the ×), `ei-box__label`, `ei-box__value`, `ei-box__paren` (a hidden paren) |
 | Matched parens | `ei-paren--matched` on the two parens the caret's paren match highlights |
 | Regex sub-part | `ei-regex-part ei-regex-part--{type}` |
 | Range sub-part | `ei-range-part ei-range-part--{type}` |
@@ -2129,3 +2135,280 @@ With `valueNavigation: { end: true }` (default `false`), the end of the text is 
 The internal `DateRangePicker` composes Calendar with the input's concerns: the single/range toggle, query-syntax presets (`now-7d`, `[a TO b]`), and string serialization via `formatDate`.
 
 - **Tests:** `Calendar.browser.test.tsx` → "Calendar (standalone)" suite (6 tests) and "DateRangePicker composition via ElasticInput" (toggle + calendar + presets render; day click inserts `YYYY-MM-DD`; preset click inserts its query value)
+
+---
+
+## 16. Simple Mode (`mode: 'simple'`)
+
+`mode: 'simple'` shows the query as a flat row of **boxes**: one per top-level filter, each with a × that removes it and its field name as a label. It is for users who find a list of filters simpler than query syntax. The default, `mode: 'editor'`, is the text editor the rest of this document describes.
+
+**The text is still the query.** Boxes are a view derived from the AST on every parse; nothing is stored beyond the query string. `value`, `defaultValue`, `onChange`, `onSearch`, `onValidationChange`, the imperative API, undo, validation, squiggles and suggestions work on the same text as in the editor. What changes is where the caret and a selection may be, what the keys do at the edges of a box, and a few edits the mode makes itself (§16.10). Its settings are in the `boxes` prop (`BoxesConfig`). The `features` flags that are about selection are not read (§16.13). Plain mode (§10.5) has no highlighting and so no boxes.
+
+In the examples `|` is the caret, `[…]` a box, `⟦…⟧` a box selected as a whole, and `⟨…⟩` text that is in the query but not shown.
+
+### 16.1 What a Box Is
+
+A box is a **top-level operand**: a direct operand of the root boolean chain (implicit AND from whitespace, or an explicit `AND`/`OR`), with a run of bare terms merged into one. Explicit operators and the whitespace between operands are in no box. `collectBoxes(ast, text)` (exported, with the `Box` type) lists them in document order.
+
+A box has a **frame** and a **value region**. The frame is everything that is not the value: the × (which is not text), a negation prefix, the field name with its colon, and the parens of a group. The value region is the editable part. The caret never rests in the frame, the frame is never deleted in part, and a field name is not editable in place: to change it, remove the box and add another.
+
+| Top-level operand | Frame | Value region | Notes |
+|---|---|---|---|
+| `status:active`, `name:"jon smith"~2` | `status:` | `active`, `"jon smith"~2` | quotes and modifiers belong to the value |
+| `price:>=30` | `price:` | `>=30` | the comparison operator is typed as part of the value |
+| `status:(active lead)` | `status:` `⟨(⟩` … `⟨)⟩` | `active lead` | the parens are in the text, not shown: `[status: active lead]` |
+| `status:(a b)^2`, `(a b)^2` | `status:` / none | `(a b)^2` | a group whose `)` carries a modifier keeps its parens in view, in the value |
+| `created:[2024 TO 2025]` | `created:` | `[2024 TO 2025]` | |
+| `status:` with nothing typed, `status:()` | `status:` | empty | stays when the caret leaves it; removed when the search is submitted (§16.10) |
+| `-status:active`, `NOT status:active` | `-` `status:` | `active` | a prefix joins the frame of a filter or a group; on a bare term it is part of the term |
+| `free words here`, `"a phrase" more` | none | the run | one box for a run of bare terms |
+| `(a -b x:y)` | `⟨(⟩` … `⟨)⟩` | `a -b x:y` | one box without a label |
+| `#saved`, `!history`, `/re/` | none | the whole thing | |
+| `status:(a b`, `(a b` | `status:` / none | `(a b` | a `(` with no `)` yet stays in the value, in view, so it can be seen and closed |
+| a stray `)`, a dangling `AND` | | | no box: text the parser reports without a node stays as it is, with its squiggle |
+
+Any text renders. Nothing is rejected or rewritten when a value arrives: `status:active OR status:lead` is `[status: active] OR [status: lead]`, and `status:(active OR)` is `[status: active OR]` with the squiggle on `OR`.
+
+- **Tests:** `collectBoxes.test.ts` → "collectBoxes" suite (26), among them "makes one box per top-level operand, in document order", "leaves explicit operators and whitespace outside the boxes", "puts the label and colon in the frame and the value, quotes and modifiers in the value region", "keeps a comparison operator in the value region", "hides the parens of a field group", "keeps the parens visible, and in the value, when the group carries a modifier", "keeps the paren of an unclosed group in the value, and does not take a nested group’s paren for its own", "hides the closing paren of a group that ends in an operator", "puts a negation prefix in the frame of a filter or group", "merges a run of bare terms into one box, prefixes, phrases and modifiers included", "leaves text the parser dropped (a stray paren, a dangling operator) unboxed", "never overlaps boxes and keeps every value region and hidden paren inside its box"; `SimpleMode.browser.test.tsx` → "wraps each top-level operand in a box and leaves the text as it is"
+
+### 16.2 Rendering
+
+A box has no border. Its frame carries the look:
+
+- **The ×** is a round badge with the cross cut out of it, at the left of the box. It is an empty, non-editable element placed in the box's left padding, out of the text flow, so the text gains no character and the badge is never left alone at the end of a line. Its shape is a CSS mask over `currentColor`, so its `color` recolours it.
+- **The label** is the field name and colon, bold and muted. A negation prefix has the same look.
+- **The value** is plain text in the usual colours, with paren matching, squiggles and suggestions as in the editor.
+- **Hidden parens** are rendered at no width and are not editable, so a group's value reads as a run of words.
+- **The active box** is the one the caret is in: its label and × take `colors.boxActive`. The × also takes that colour under the pointer.
+- **A box selected as a whole** (§16.5) shows a tinted pill, `colors.boxSelected`. The selection on its value is real, so copy and typing act on it, but the browser's own highlight is not painted inside the pill. A value selected as text shows the ordinary highlight and no pill.
+- **The word being typed** at the end of the text, a single bare term with the caret in it or a group whose `(` is not closed yet, is the **open box**: it is drawn without its × until the caret leaves it (a space, Enter, Tab, an arrow, a click elsewhere, a blur). It is text, not a box yet (§16.5, §16.7).
+- A box is `display: inline`: a long one flows across lines like text, and the editor is the same height with and without boxes.
+- A squiggle is measured on the text, so an error that starts a box underlines the field name and not the ×.
+
+Colours: `colors.boxLabel`, `boxRemove`, `boxActive`, `boxSelected`. Classes for a stylesheet: `ei-box`, `ei-box--active`, `ei-box--selected`, `ei-box--open`, `ei-box__remove`, `ei-box__label`, `ei-box__value`, `ei-box__paren`. The × and the label are coloured by an inline `color`, so a stylesheet rule on them needs `!important`:
+
+```css
+.ei-box__remove:hover { color: crimson !important; }
+.ei-box--active > .ei-box__remove,
+.ei-box--active > .ei-box__label { color: teal !important; }
+```
+
+- **Tests:** `SimpleMode.browser.test.tsx` → "simple mode: rendering" (4): "shows a group’s parens at no width, and keeps them when the group has a boost", "does not change the height of the input, and renders no boxes in editor mode", "marks the box the caret is in"; "simple mode: the × and its colour" (5): "is a disc in its CSS colour, with the cross cut out of it", "takes the active colour, as the label does, in the box the caret is in", "darkens to the active colour under the pointer, and the label does not", "the hover colour is the input’s own colors.boxActive", "a stylesheet recolours it on hover, and with the label in the active box"; "simple mode: the selected box" (2): "shows the pill alone: the selection on its value paints no highlight of its own", "a value selected as text keeps the browser’s own highlight"; "simple mode: squiggles": "an error on a field name underlines the name and not the box’s ×"; "has no × while the caret is in it, and gets one when the caret leaves or the input blurs", "only the open word moves when its × goes: the boxes before it stay put"
+
+### 16.3 Where the Caret and a Selection May Be
+
+Every caret move is **snapped**: a caret that lands in a frame goes to the nearer edge of that box's value region. The position just before a label and the one just after a hidden `)` count as frame, since typing there would join onto the frame. Snapping follows the browser's `selectionchange`, so a caret set through the API is snapped too.
+
+A selection is one of two things:
+
+- **Inside one value.** A selection that touches a single box is cut back to its value: `sta[tus:act]ive` becomes `status:[act]ive`. The whitespace beside the box counts as the box, so a drag that overshoots the value's end stays in the value. A selection that lies wholly in a frame (a double-clicked label) becomes the value.
+- **Whole boxes.** A mouse selection across boxes grows to whole boxes when the button is released: `st[atus:active name:j]on` becomes `[status:active name:jon]`. That is what Backspace, Delete, typing, cut, paste and copy then act on. Free text it ends in (an `OR`) is taken as selected. The end that was being moved stays the moving end.
+
+A press is snapped at its release, by the release itself and not by the `click` that usually follows it. No click comes when the press ends outside the input, or when the content was rebuilt under the press, which happens a frame after the press that gives the input focus. A press that is cancelled is snapped too: a long press on a touch screen ends in `pointercancel`, having selected a word by then.
+
+**Everything selected** is left alone when it was not made by a press: Ctrl+A (§16.5), the browser's own Select all, and a selection set through the API. In an input with one box it is that box with its label, not the box's value again.
+
+A selection across boxes set through the API is left as it was set, and a key on it still acts on whole boxes.
+
+- **Tests:** `boxKeys.test.ts` → "snapping" suite (8): "moves a caret in a frame to the nearer edge of the value region", "leaves a caret in a value region or in free text where it is", "clamps a selection inside one box to its value region", "turns a selection wholly in a frame (a double-clicked label) into the value", "clamps a selection that takes the whitespace beside its one box along (a drag that overshoots)", "leaves a selection across boxes alone", "leaves alone a selection that takes free text along with its one box, or no box at all"; "coversAll: a select all" suite (2); "widening and removal" → "widens a selection to whole framed boxes it partly covers", "leaves a selection inside one value region as it is"; `SimpleMode.browser.test.tsx` → "simple mode: the caret stays out of frames" (4): "a click on a label puts the caret at the value’s start", "typing after a click on a label goes into the value", "a selection set into a frame is moved to the value", "a triple-click on a box selects its value region"; "simple mode: the pointer released" (9): "a click on a label of an input without focus puts the caret in the value", "the list after that click is the value’s, not the field name’s", "a drag that gives the input focus is snapped when it is released", "a drag released outside the input is snapped", "a drag across boxes takes whole boxes when it is released", "and keeps its direction, so Shift+Arrow goes on from where it was released", "free text it ends in is taken as selected", "a drag from a value past the end of its box stays in the value", "a drag inside one box is the value’s part of it, as before"; "everything selected other than by a press stays selected in a one-box input (the browser’s Select all, the API)"
+
+### 16.4 Mouse
+
+| Action | Result |
+|---|---|
+| Click in a value | the caret there; ordinary text editing |
+| Click the label, a prefix or a hidden paren | the caret at the value's start |
+| Click the × | the box is removed (§16.6): one `onChange`, one undo entry, the list closes |
+| Double-click in a value | the editor's word selection (§5.3), within the value |
+| Double-click on the frame | the value is selected |
+| Triple-click | the value region; the editor's clause selection (§5.3.1) is not used |
+| Drag | §16.3: the value's part inside one box, whole boxes across several |
+| Click to the right of or below the last box | the end of the text, where the next filter is typed; a space is added when the text does not end with one (§16.10) |
+| Click between two boxes | the caret goes to the nearer value edge: the one space between boxes has no caret position of its own |
+
+- **Tests:** `SimpleMode.browser.test.tsx` → "a click on a box’s × removes the box in one change", "a triple-click on a box selects its value region", "a click past the last box goes to the end of the text, adding the space to type after", and the suites of §16.3
+
+### 16.5 Arrow Keys, Home, End and Ctrl+A
+
+The edges of a value region are a box's boundaries; the keys skip the frames and the space between boxes, so boxes behave as big characters.
+
+**Left and Right walk one line of stops, and each undoes the other.** The stops are the caret positions in each value and, before each value, its box selected as a whole: `a:1|` → `⟦b: 2⟧` → `b:|2`, and back the same way. Free text between boxes (an `OR`) adds its own caret positions.
+
+| Situation | Result |
+|---|---|
+| Left, caret at a value's start | the box is selected as a whole (the pill; the selection is its value) |
+| Left, a box is selected | the caret at the previous box's value end, or at the end of free text between them; nothing on the first box |
+| Right, caret at a value's end | the next box is selected; free text in between is stopped at first |
+| Right, a box is selected | the caret at that box's value start |
+| Right, caret at the last box's value end | the end of the text, a space added when there is none (§16.10) |
+| A box with an empty value | stepped over: it has no selected stop |
+| The word being typed (the open box) | no selected stop: Left at its start goes to the previous box's value end, and Right from there comes back as a caret at its start. Free text of more than one word, or a word that is not at the end, is a box and has the stop |
+| Left / Right elsewhere | the browser's, a character at a time |
+| Home / End, caret in a value | the value's start / end (with Shift, selecting to it); the browser's outside a box. While the dropdown is open, `homeEndKeys` takes them first |
+| Ctrl+A, caret in a value | the value, then everything on the second press. `features.smartSelectAll` is not read |
+
+**Shift+Left and Shift+Right** are the browser's inside a value, a character at a time, as far as the value's edge. Past that they take boxes:
+
+- With the moving end at the value's edge, the box is selected as a whole.
+- From a selected box, the box before it (Shift+Left) or after it (Shift+Right) is taken too: `[a:1 status:active]`.
+- With several boxes selected, the end that was moved last takes one more box or gives one up; with one left, it is that box selected as a whole. A selection the mouse left across boxes moves the same way.
+- Free text between boxes is crossed a character at a time, the space beside a box skipped. A box with an empty value has no stop of its own: its neighbour is taken with it.
+- The word being typed is text: nothing happens at its edges, and it is not taken along from the boxes. From the empty end of the text, Shift+Left takes the last box.
+- At the first and the last box nothing happens.
+
+- **Tests:** `boxKeys.test.ts` → "boxKeyAction: arrows" suite (13): "Left at a value start selects the box; Left again goes to the previous box’s value end", "Right at a value end selects the next box; Right again puts the caret at its value start", "the selected box is one stop between two values, the same in both directions", "steps over a box with an empty value without selecting it", "the word being typed at the end has no stop where it is selected as a whole", "free text that is a box keeps that stop: more than one word, or not at the end", "stops in free text between boxes when there is any", "Right past the last box goes to the end of the text, adding the space to type after", "Home and End go to the edges of the value region"; "boxKeyAction: Left undoes Right" suite (a walk over several queries, "stops at each box selected as a whole, once, on the way", "walks straight into and out of the word being typed"); "boxKeyAction: Shift+Arrow" suite (11): "is the browser's inside a value, as far as its edge", "at the value's edge selects the box as a whole", "then takes a box more at each press", "and gives one up when the moving end comes back, down to one box as a whole", "stops where there is nothing more to take", "moves a selection the mouse left across boxes by boxes too, whatever it half covers", "crosses free text between boxes a character at a time", "from free text takes the box beside it, the space between them skipped", "a box with an empty value has no stop of its own: its neighbour is taken with it", "the word being typed is text: it is not taken, and nothing is taken from it", "never leaves half a frame selected, always moves, and ends"; "boxKeyAction: Ctrl+A" suite (2); `SimpleMode.browser.test.tsx` → "simple mode: arrows" (10): "Left at a value’s start selects the box, then goes to the previous box’s value end", "Right at a value’s end selects the next box, then puts the caret at its value’s start", "Left retraces Right stop for stop across a whole query, never resting in a frame", "Shift+Arrow selects in the value, then the box as a whole, then a box more at each press", "Shift+Left from where the next filter is typed takes the last box", "Shift+Arrow crosses an operator between boxes a character at a time", "Home and End go to the value’s edges", "Ctrl+A selects the value, then everything", "with one box too: everything stays selected, label and all", "Backspace on everything selected in a one-box input removes the box"; "is never selected as a whole: Left at its start changes nothing, and it does not move", "is entered and left as text: the arrows go straight between it and the box before", "free text of more than one word is a box, selected as a whole with its ×"
+
+### 16.6 Removing Boxes, Typing Over Them, Cut and Paste
+
+**A removal** deletes the box's text, frame included, with one adjacent run of whitespace: the run after it, or the run before it for the last box. Operators around it are left to the user: removing `b:2` from `a:1 OR b:2` leaves `a:1 OR `. It is one `onChange` and one undo entry.
+
+| Situation | Result |
+|---|---|
+| Click the × | the box is removed; the caret goes to where the box was |
+| Backspace, caret at a value's start | the box is removed; the caret goes to the previous box's value end |
+| Backspace, caret at the start of a box without a frame, after another box (`[a: 1] \|free words`) | the caret goes to the previous box's value end; nothing is deleted |
+| Backspace, caret in free text right after a box (`[a: 1] \|`) | the browser's: the space goes and the caret is at the value's end |
+| Delete, caret at a value's end | the next box is removed; a hidden `)` ahead is never taken |
+| Backspace / Delete, a box is selected as a whole | the box is removed |
+| Backspace / Delete, a value is selected as text | the browser's: the value is emptied and the frame stays, `[status: ]`. Backspace again, now at the value's start, removes the box |
+| Backspace / Delete, a selection across boxes | the whole boxes it covers are removed |
+| Typing, a box is selected | the text replaces the value; the frame stays |
+| Typing, a selection across boxes | the whole boxes it covers are replaced by the character. It is an edit of the mode's own: the browser's replacement keeps a hidden paren the selection ends in |
+| Cut, a selection across boxes | the whole boxes are copied, then removed as Backspace removes them: `a:[1 status:act]ive b:2` puts `a:1 status:active` on the clipboard and leaves `b:2` |
+| Paste, a selection across boxes | the whole boxes are replaced by the pasted text (after an async `interceptPaste`, when its text arrives) |
+| Cut, copy or paste, the selection in one value | the editor's: the selected text alone. A box selected as a whole is its value selected, so a cut empties the value and leaves the frame |
+
+Backspace, Delete and typing inside a value are the browser's.
+
+- **Tests:** `boxKeys.test.ts` → "boxKeyAction: Backspace and Delete" suite (7): "Backspace at a value start removes the box and goes to the previous box’s value end", "Backspace at the start of free text after a box goes back into the box, deleting nothing", "Backspace and Delete remove a box selected as a whole", "Backspace and Delete on a value selected as text are native: the frame stays", "Delete at a value end removes the next box", "Delete at the end of the last box never takes the hidden paren", "removes whole boxes when a selection spans a frame"; "widening and removal" → "removes the whitespace after a removed box, or before it at the end of the text", "leaves operators around a removal to the user"; "typing over a selection that spans a frame replaces whole boxes"; "text put in over a selection" suite (2); `SimpleMode.browser.test.tsx` → "simple mode: removing boxes" (6): "Backspace at a value’s start removes the box in one change and one undo step", "Backspace on a value selected as text empties it and keeps the frame", "Delete at a value’s end removes the next box and never the hidden paren", "a click on a box’s × removes the box in one change", "typing over a selection that spans boxes replaces whole boxes", "Backspace on a selection that spans boxes removes whole boxes"; "simple mode: cut and paste" (7): "a cut on a selection that spans boxes takes the whole boxes, as Backspace does", "a paste over a selection that spans boxes replaces the whole boxes, as typing does", "what was cut comes back whole when pasted at the end of the text", "a cut of everything empties the input", "inside one value both act on the selection as it is", "a cut on a box selected as a whole takes its value and leaves the frame", "a copy takes the text as it is selected, and changes nothing"
+
+### 16.7 Typing: the Space and the Word Being Typed
+
+**A space typed in a filter's single value wraps the value in parens first**, so the next word stays in the field: `status:act|ive` becomes `status:(act |ive)`, shown as `[status: act ive]`. A box's value is then always "in parens" from the user's side, and typing never leaves a box: Tab, Right, Enter, a click past the box or a value taken from the list does (§16.8, §16.9). The space is the browser's own inside quotes, after a backslash, in a group, a range or a comparison, and in free text.
+
+So `status:active OR`, typed straight through, is `status:(active OR)`: the operator is in the box, with its error until the next word is typed. An operator between two boxes is typed after leaving the box.
+
+**The word being typed** at the end of the text is the open box (§16.2). A space after it makes it a box, and a second word typed after that space is typed inside that box, since a run of bare terms is one box. A `(` typed to start a group stays in view with its contents until its `)` is typed; then the group is a box with both parens hidden.
+
+To add a boost to a group, type the parens inside the value: `[status: (a b)^3]`.
+
+- **Tests:** `boxKeys.test.ts` → "boxKeyAction: typing" suite (4): "a space in a single value wraps the value in parens first", "a space is native inside quotes, after a backslash, in a group, a range, a comparison or free text", "leaves other keys and modified keys alone"; `SimpleMode.browser.test.tsx` → "a space in a single value wraps it in hidden parens", "an operator typed at the end of a wrapped value keeps the closing paren hidden"; "simple mode: free text being typed at the end" (14): "a space makes it a box, and a second word is typed inside that box", "a paren typed to start a group stays in view, and the group is a box once it is closed", "an unclosed group after a box is text too, and gets its × when the caret leaves it", "a field’s group shows its unclosed paren in the value"
+
+### 16.8 Tab, Enter and Focus
+
+**Tab** is the mode's own and needs no `features.valueNavigation`:
+
+- It selects the next box's value region as text; a landing opens that field's full list with nothing highlighted (as §14.3). An empty value is landed on as a caret.
+- After the last box the caret goes to the end of the text, a space added when there is none (§16.10). From there, and from an empty input, focus leaves: Tab is never held at the end.
+- **Shift+Tab** selects the previous box's value region; from the first box focus leaves backwards.
+- With the caret in the word being typed at the end and no suggestion highlighted, `boxes.tabOnText` decides: `'box'` (default) leaves the word as a box and moves the caret on to the end of the text; `'field'` makes the word a field name, `word:`, with the caret in its empty value. `'field'` takes a last word without syntax characters; anything else is handled as `'box'`.
+- With the dropdown open, a highlighted suggestion is taken first (§16.9), and `onTab` still overrides Tab entirely.
+
+**Enter** accepts a highlighted suggestion; otherwise it searches. First the caret goes to the end of the text from wherever it is, a space added when there is none: what the caret was in is left as a box. That is one `onChange` when the space is added, then `onSearch` with the same text, normalised (§16.10); no list opens.
+
+**Focus** arriving by Tab selects the first box's value; by Shift+Tab or `api.focus()` the caret goes to the end of the text; by the mouse it goes where clicked, snapped. `features.selectAllOnTabFocus` is not read. Focus never edits the text: with no space at the end, the caret is at the last box's value end.
+
+- **Tests:** `boxKeys.test.ts` → "boxKeyAction: Tab" suite (10): "walks the value regions, then the end of the text, then leaves", "adds the space to type after when the text ends with a box", "lands on an empty value as a caret", "Shift+Tab walks back and leaves from the first box", "leaves at once from an empty input", "on free text being typed at the end, moves on to the end of the text; from an empty end it leaves", "tabOnText: field makes the word being typed a field with an empty value", "tabOnText: field leaves other text as a box", "is never held at the end of the text"; "commitAction: Enter sends the caret to the end of the text" suite (3); `SimpleMode.browser.test.tsx` → "simple mode: Tab and focus" (5): "Tab walks the value regions, then the end of the text, then leaves", "Shift+Tab walks back and leaves from the first box", "focus by Tab selects the first box’s value", "focus by Shift+Tab and by api.focus() puts the caret at the end"; "Enter makes it a box, moves the caret on, and submits", "Enter in a filter’s value submits and sends the caret to the end of the text", "Enter from a filter leaves free text at the end as a box and puts the caret after it", "Tab makes it a box and moves on; from the empty end Tab leaves", "boxes.tabOnText: field makes it a field with the caret in its empty value"
+
+### 16.9 Suggestions
+
+The dropdown works as in the editor: field names and bare values in free text, the field's values after `status:`. Two things differ.
+
+**Nothing is highlighted where the next filter is typed.** With the caret at the end of the text and nothing being typed there (after the last whitespace, or in an empty input), the list opens with no row highlighted, whatever `dropdown.autoSelect` says, a function included. So Tab leaves the input and Enter searches the text as it is. Down highlights a row as always, and the first character typed brings the setting back. The caret in an empty value (`status:|`) is not such a place.
+
+**A value taken from the list is done with.** Accepting a value, a saved search or a history entry sends the caret to the end of the text:
+
+- By Tab, a click on the row, Enter (which then searches) and `api.acceptSuggestion()` alike. A field name is taken where it is, the caret going into its empty value, and so is an operator.
+- It is the accept's own edit: one `onChange` and one undo entry, the space to type after added when there is none, whatever `trailingSpaceOnAccept` says. When the value was already typed in full and the text ends with a space, only the caret moves.
+- The box left is normalised (§16.10), which can be a second change. The list then opens for the end of the text.
+- From inside a group too: taking `active` in `status:(acti OR lead)` leaves the box.
+- A date picked from the calendar is a value taken: the caret goes to the end in the pick's own edit.
+- An `onAcceptSuggestion` handler that makes the edit itself places the caret itself.
+- **Shift+Tab** with a suggestion highlighted takes nothing and walks back (the editor accepts on Shift+Tab). Tab on a hint walks on to the next box.
+
+- **Tests:** `SimpleMode.browser.test.tsx` → "simple mode: taking a suggestion" (19): "Tab takes a highlighted value and sends the caret to the end of the text, in one change", "Tab on a value already typed in full goes to the end too, changing nothing", "a value taken inside a group leaves the box as well", "a click on a row does the same", "Enter takes it, goes to the end and submits, in one change", "the box left loses the parens it no longer needs, and the list opens for the next filter", "a field name is taken where it is: the caret stays in its empty value", "a date picked from the calendar goes to the end of the text too, in one change", "the same date picked over itself only moves the caret", "Shift+Tab takes nothing: what was typed stays, and it walks back", "Tab on a hint walks on to the next box"; "the list where the next filter is typed, with autoSelect: 'always'" (6): "has no row highlighted after a value is taken, so Tab leaves and takes nothing", "has none after Tab from the last box, and Enter searches the text as it is", "a row highlighted with Down is still taken by Tab", "typing there highlights as the setting says", "an empty input has none either: Tab goes through it", "the editor keeps its highlight there"; `boxKeys.test.ts` → "typingEnd: where a value taken from the list leaves the caret" (2), "atFreeEnd: the end of the text with nothing being typed there" (3)
+
+### 16.10 The Edits Simple Mode Makes
+
+`onChange`, `onSearch`, `getValue` and `getAST` carry the query text as always. The mode makes five edits of its own, each tied to something the user does, each one `onChange` and one undo entry:
+
+1. **Wrap on space** (§16.7).
+2. **Normalise.** Parens that group nothing are stripped again: when the caret leaves a box that was edited while it was in it (an untouched `status:(active)` is left alone), when the search is submitted, and when the mode goes back to `'editor'` (§16.11). So `status:(active )`, left by a space that no second word followed, becomes `status:active`. A query with a syntax error is left as it is. This is the exported `stripRedundantParens` (§16.14).
+3. **The space to type after.** The end of the text is where the next filter goes, and a caret right after a box's last character is still in that box. Going to the end of the text (Tab or Right from the last box, a click past it, Enter, a value taken) adds a trailing space when there is none. Focus alone never adds it.
+4. **Tab to a field**, with `boxes.tabOnText: 'field'`: Tab on the word being typed appends a colon (§16.8).
+5. **Empty boxes go on submit.** A box with nothing in its value is removed when the search is submitted, by Enter or `api.submit()`: a filter never given a value (`status:`, `-status:`) and an emptied group (`status:()`, `()`). It is the same rewrite as the paren strip of 2, the removal is the ×'s (§16.6), and `onSearch` receives the text as it is left, which can be empty. Nothing removes such a box before that. A value with anything in it stays, `status:""` and `status:>` included.
+
+On submit the editor takes the same text `onSearch` received, so `getValue()` equals it.
+
+- **Tests:** `boxNormalise.test.ts` → "normalise" (2), "searchText: what a search goes out with" (6): "removes a filter that was never given a value, with the space after it", "at the end of the text it takes the space before it", "removes an emptied group, with a field or without", "leaves the operators around a removal to the user", "strips the redundant parens in the same rewrite", "keeps a value that has anything in it, and free text"; `SimpleMode.browser.test.tsx` → "simple mode: wrap on space and normalising" (9): "strips the parens again when the caret leaves a box that did not need them", "leaves a box alone that was not edited", "submits the normalised query and the editor takes the same text", "a search removes a filter that was never given a value, and searches what is left", "removes it from the middle and an emptied group too, and from api.submit()", "leaving a box with no value does not remove it", "strips them when the mode goes back to editor"
+
+### 16.11 Switching Modes (`boxes.toSimple`, `boxes.toEditor`)
+
+Changing the `mode` prop on a mounted input re-renders the same text in the other view. Going back to `'editor'` first strips the parens the mode added and no longer needs (edit 2 of §16.10), one `onChange` if anything changed.
+
+Two functions in `boxes`, each string in and string out, let the app rewrite the text at the switch:
+
+| | Called when | Receives |
+|---|---|---|
+| `toSimple(query)` | `mode` goes from `'editor'` to `'simple'` | the editor's text |
+| `toEditor(query)` | `mode` goes from `'simple'` to `'editor'` | the text with its redundant parens already stripped |
+
+- Each is called once per switch. The result replaces the text as one undo entry and one `onChange`; the strip and `toEditor` together are one change. Returning the query as it came changes nothing.
+- Neither is called at mount (an input that starts in simple mode shows its value as given), nor on `onChange` or `onSearch`: in each mode those carry that mode's text.
+- A focused input gets the caret at the end of the rewritten text; a blurred one is not focused. Through the paren strip alone the caret keeps its place.
+- No round trip is required: the component never checks that `toEditor(toSimple(q))` is `q`.
+
+- **Tests:** `boxNormalise.test.ts` → "modeSwitchText" suite (8): "entering simple mode applies toSimple, with the caret at the end", "leaving simple mode applies toEditor", "gives toEditor the text with its redundant parens already stripped", "does not strip parens on the way into simple mode", "without the functions, leaving strips the parens and entering changes nothing", "keeps the caret’s place when toEditor returns what it was given", "is null when the functions return the text as it is", "calls each function once, and only its own direction"; `SimpleMode.browser.test.tsx` → "simple mode: boxes.toSimple and boxes.toEditor" (6): "toSimple rewrites the text when the mode goes to simple, as one change", "toEditor rewrites the text when the mode goes to editor, after the parens are stripped", "neither is called at mount, while typing or on submit", "a focused input gets the caret at the end, and one undo step takes the rewrite back", "a function that returns the text as it came changes nothing", "a round trip through both modes gives the text back"
+
+### 16.12 Touch and On-Screen Keyboards
+
+Phones are supported on a best-effort basis. It was checked on Android (Chrome with Gboard); iOS has not been tested.
+
+- Taps behave as clicks (§16.4), the tap that gives the input focus included. A tap on a × removes the box; when the input had no focus it also gives it focus.
+- The bar and the sheet (§10.6) take a chip or a row as the dropdown takes a row (§16.9). "Saved searches" and "History" in the actions menu put their `#` and `!` at the end of the text, not at the caret, where they would split a box.
+- **An on-screen keyboard's `keydown` names no key** for a character, or for Backspace over a selection (the key is `Unidentified`). The rules for a typed character, Backspace and Delete are therefore also applied from `beforeinput`, which says what is about to happen and can be stopped: a space wraps the value (§16.7), and a character, a word put in whole (the keyboard's own suggestion) or a Backspace over a selection across boxes takes whole boxes (§16.6). A composition is left alone. A hardware key that a rule took at `keydown` never gets there.
+- Backspace with a plain caret and the keyboard's Search key arrive as named keys, so §16.6 and §16.8 apply as they are.
+- **A long press on a label** selects the label's word and ends in `pointercancel`; the selection is snapped then, and becomes the value (§16.3).
+- There are no arrow keys, no Tab and no Shift on such a keyboard, so a box selected as a whole, Shift+Arrow, the Tab walk and `boxes.tabOnText` are out of reach. A box is left with the Search key or a tap past it, and removed with its × or Backspace.
+- **Known limits:** the selection handles cannot leave a value. Dragging one gives the page nothing but `selectionchange`, the snap cuts the selection back to the value at each change, and a selection set by script ends the drag and removes the handles. A selection across boxes cannot be made by touch. Sliding along the space bar moves the caret out of a value forwards but not backwards.
+
+- **Tests:** `SimpleMode.browser.test.tsx` → "simple mode: an on-screen keyboard and touch" (10): "a space wraps the value, as from a hardware keyboard", "a character over a selection across boxes replaces whole boxes", "so does a word put in whole, as from the keyboard’s own suggestions", "Backspace over a selection across boxes removes whole boxes", "typing and deleting inside a value are left to the keyboard", "a composition is left alone", "a long press on a label, which selects the label’s word, ends with the value selected", "a long press on a word in a value leaves the selection as the browser made it", "everything selected other than by a press stays selected in a one-box input (the browser’s Select all, the API)", "“Saved searches” in the bar’s menu puts its # at the end of the text, not in the value the caret is in". Checked by hand on an Android emulator (DEVICE-TESTING.md).
+
+### 16.13 Editor Features in Simple Mode
+
+Everything below the text (lexing, parsing, validation, suggestions, undo, the API, the callbacks) is the editor's, untouched. On a keystroke the order is as before: `onKeyDown` first (a `preventDefault` skips everything), then the dropdown while it is open, then the box rules, then the editor's own handling.
+
+| Feature | In simple mode |
+|---|---|
+| `features.smartSelectAll` | not read: Ctrl+A is the value, then everything (§16.5) |
+| `features.valueNavigation` | not read: Tab walks the boxes' value regions (§16.8). A value region is everything editable, modifiers included, where the editor's value stop is the value text alone |
+| `features.selectAllOnTabFocus` | not read: focus lands as §16.8 says |
+| `features.expandSelection` (Alt+Shift+Arrow) | off |
+| `features.formatQuery` (Alt+Shift+F) | off |
+| `features.clauseNavigation` (Ctrl+Alt+Arrow) | works; a landing on a clause start is a frame position, so it is snapped to the value's start |
+| Selection wrapping with `"`, `(`, `[`, and `features.wildcardWrap` | on a selection inside a value; over a selection across boxes the character replaces the boxes like any typing |
+| `features.multiline` | as in the editor: a newline inside a value is text |
+| `dropdown.autoSelect` | not read at the end of the text with nothing being typed (§16.9) |
+| `trailingSpaceOnAccept: false` | does not stop the space after a value taken, which is the space to type after (§16.10) |
+| Triple-click clause selection (§5.3.1) | replaced: the value region (§16.4) |
+| `plainModeLength` | plain mode shows the raw text, parens and all |
+| `api.getSelection` | the real offsets, hidden parens included |
+
+### 16.14 Utilities
+
+`stripRedundantParens(query)` (exported; pure, string in and string out) removes parens that group nothing. It is what simple mode's normaliser applies, and can be called on its own where the same text is wanted elsewhere.
+
+| Input | Output | |
+|---|---|---|
+| `status:(active)`, `status:("a phrase")` | `status:active`, `status:"a phrase"` | a group of one term |
+| `status:(active )` | `status:active` | whitespace just inside goes with the parens |
+| `status:((a b))`, `((a b))` | `status:(a b)`, `(a b)` | doubled parens |
+| `status:((a b)^3)` | `status:(a b)^3` | the inner group's boost moves out with it |
+| `(a)`, `(x:1)` | `a`, `x:1` | a plain group of one operand |
+| `(a b)`, `status:(a b)`, `status:(a OR b)` | unchanged | grouping that means something |
+| `status:(-a)`, `status:()`, `()` | unchanged | negation inside a field group; an empty group |
+| a query with a syntax error | unchanged | |
+
+`collectBoxes(ast, text)` (exported, with the `Box` and `BoxKind` types) lists the boxes of a query (§16.1). It is there for debugging and demos; `onChange` does not carry it.
+
+- **Tests:** `stripRedundantParens.test.ts` → "stripRedundantParens" suite (10): "unwraps a field group of one term", "takes the whitespace just inside the parens with them", "removes doubled parens, keeping the inner group and its boost", "unwraps a plain group of one operand", "keeps grouping that means something", "keeps an empty group", "keeps a group that carries a boost", "never joins the contents onto a neighbour", "returns a query with a syntax error unchanged", "returns a query without parens, or an empty one, unchanged"; `publicExports.test.ts`

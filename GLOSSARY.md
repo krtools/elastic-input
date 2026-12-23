@@ -78,3 +78,24 @@ Common terminology for discussing the ElasticInput component. Use these terms fo
  The drag that extends a double- or triple-click selection by words or clauses (`startRangeDrag`): the clicked unit stays selected and the selection grows to the unit under the pointer |
 | **active clause** (filter clause) | The innermost *filter* the caret is in — a field:value, a `field:(…)` group with its bare terms, a range, a top-level bare term — never the enclosing `(…)` group; its spans carry `ei-clause--active` (and `classNames.activeClause`) for a stylesheet to style (§9.5.7) |
 | **autocomplete engine** | Generates suggestions based on cursor context |
+
+## Simple Mode
+
+Terms for `mode: 'simple'`, where the query shows as boxes (BEHAVIORS §16). Three different things are called a mode: this `mode` prop (`'editor'` or `'simple'`), `dropdown.mode`, and plain mode (`plainModeLength`).
+
+| Term | Meaning |
+|------|---------|
+| **editor mode** | `mode: 'editor'`, the default: the query as text, as everywhere else in this glossary |
+| **simple mode** | `mode: 'simple'`: the same text shown as a row of boxes. The text is still the query; boxes are a view |
+| **box** | A top-level operand of the query as simple mode shows it: a filter, a group, a run of bare terms, a `#`/`!` reference. Explicit operators and the whitespace between operands are in no box (`collectBoxes`) |
+| **frame** | Everything in a box that is not its value: the ×, a negation prefix, the field name with its colon (the **label**), and a group's hidden parens. The caret never rests in it and it is never deleted in part |
+| **value region** | The editable part of a box: the value with its quotes, modifiers and comparison operator; for a group, what is inside the parens |
+| **hidden parens** | The parens of a group box: in the text, rendered at no width (`ei-box__paren`). A group with a boost keeps its parens in view |
+| **active box** | The box the caret is in (`ei-box--active`) |
+| **selected box** / **pill** | A box selected as a whole, by an arrow key or Shift+Arrow, as opposed to its value selected as text: it shows a tinted pill (`ei-box--selected`), and Backspace removes the box where it would only empty a selected value |
+| **open box** | The word being typed at the end of the text (one bare term, or a group whose `(` is not closed yet) while the caret is in it: text, not a box yet, drawn without a × (`ei-box--open`) |
+| **the end of the text** / **free end** | The caret after the last whitespace with nothing being typed there: where the next filter is typed. Going there adds the **space to type after** when the text does not end with one |
+| **snap** | Moving a caret out of a frame to the nearer edge of the value region, and cutting a selection that touches one box back to its value |
+| **removal** | Deleting a box whole, frame included, with one adjacent run of whitespace; operators around it are left to the user |
+| **wrap on space** | A space typed in a filter's single value first wraps the value in parens, so the next word stays in the field: `status:active` → `status:(active lead)` |
+| **normalise** | Stripping the parens a box no longer needs (`stripRedundantParens`): when the caret leaves an edited box, on submit, and when the mode goes back to editor |

@@ -187,6 +187,14 @@ export interface ColorConfig {
   matchedParenBg?: string;
   /** Warning-severity squiggly underlines (e.g. ambiguous precedence). */
   warning?: string;
+  /** Simple mode: a box's field label and prefix. */
+  boxLabel?: string;
+  /** Simple mode: a box's × button, a disc with the cross cut out of it. */
+  boxRemove?: string;
+  /** Simple mode: the label and × of the box the caret is in. */
+  boxActive?: string;
+  /** Simple mode: background of a selected box. */
+  boxSelected?: string;
   /** Per-field-type value colors. Overrides `fieldValue` for values belonging to a typed field. */
   valueTypes?: {
     string?: string;
@@ -676,6 +684,37 @@ export interface DefaultFieldConfig {
 /** Field definitions — either a static array or an async loader function. */
 export type FieldsSource = FieldConfig[] | (() => Promise<FieldConfig[]>);
 
+/** Settings for simple mode (`mode: 'simple'`), where the query shows as boxes. */
+export interface BoxesConfig {
+  /**
+   * What Tab does with free text being typed at the end of the query when no suggestion
+   * is highlighted. `'box'` leaves it as a free-text box and moves the caret on to the end
+   * of the text. `'field'` makes the word a field name, `word:`, with the caret in its
+   * empty value. From an empty end of the text Tab leaves the input either way.
+   * @default 'box'
+   */
+  tabOnText?: 'box' | 'field';
+  /**
+   * Rewrites the query when `mode` goes from `'editor'` to `'simple'`: the editor's text
+   * in, the text the boxes show out. Called once per switch on a mounted input, never at
+   * mount (an input that starts in simple mode shows its value as given) and never on
+   * `onChange` or `onSearch`. The result replaces the text as one undo entry and one
+   * `onChange`; a focused input gets the caret at its end. Returning the query as it came
+   * changes nothing.
+   * @default No rewrite: the boxes show the editor's text.
+   */
+  toSimple?: (query: string) => string;
+  /**
+   * Rewrites the query when `mode` goes from `'simple'` to `'editor'`; the counterpart of
+   * `toSimple`, called on the same terms. The parens simple mode added and no longer needs
+   * are removed first, whether or not this is set, so `status:(active )` arrives as
+   * `status:active`. That step is the exported `stripRedundantParens(query)`, a function to
+   * call on its own where the same text is wanted elsewhere.
+   * @default No further rewrite: the editor shows the text as `stripRedundantParens` leaves it.
+   */
+  toEditor?: (query: string) => string;
+}
+
 /**
  * Props for the ElasticInput component.
  *
@@ -828,6 +867,13 @@ export interface ElasticInputProps {
   /** When the input text reaches this character count, syntax highlighting, autocomplete,
    *  and validation are disabled and the input becomes a plain text box. `0` = always plain. */
   plainModeLength?: number;
+  /**
+   * `'simple'` renders the query as a flat list of boxes, one per top-level filter, each
+   * with a × and its field name as a label. The text is still the query. Default `'editor'`.
+   */
+  mode?: 'editor' | 'simple';
+  /** Simple mode's own settings. Not read in editor mode. */
+  boxes?: BoxesConfig;
   /**
    * Intercept paste events before text is inserted. Receives the plain-text clipboard
    * content and the original ClipboardEvent. Return:

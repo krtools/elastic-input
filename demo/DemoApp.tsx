@@ -156,6 +156,9 @@ function OptionToggle({ label, checked, onChange, theme }: {
   );
 }
 
+/** An example for `boxes.toSimple` / `boxes.toEditor`: the word `active` in one mode is `inactive` in the other. */
+const swapActive = (query: string): string => query.replace(/\b(?:in)?active\b/g, w => (w === 'active' ? 'inactive' : 'active'));
+
 function OptionSelect<T extends string | number>({ label, value, options, onChange, theme }: {
   label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; theme: ThemeColors;
 }) {
@@ -468,6 +471,9 @@ export function DemoApp() {
   const [valueNav, setValueNav] = React.useState<'off' | 'value' | 'whole' | 'terms'>('value');
   const [valueNavEnd, setValueNavEnd] = React.useState(false);
   const [selectAllOnTabFocus, setSelectAllOnTabFocus] = React.useState(false);
+  const [simpleMode, setSimpleMode] = React.useState(() => new URLSearchParams(window.location.hash.replace(/^#/, '')).get('mode') === 'simple');
+  const [tabOnText, setTabOnText] = React.useState<'box' | 'field'>('box');
+  const [rewriteOnSwitch, setRewriteOnSwitch] = React.useState(false);
 
   // Selection options
   const [autoSelect, setAutoSelect] = React.useState<'partial' | 'always' | 'input' | 'never'>('partial');
@@ -763,6 +769,8 @@ export function DemoApp() {
                     selectAllOnTabFocus,
                     formatQuery: true,
                   }}
+                  mode={simpleMode ? 'simple' : 'editor'}
+                  boxes={{ tabOnText, ...(rewriteOnSwitch ? { toSimple: swapActive, toEditor: swapActive } : null) }}
                   validateValue={demoValidateValue}
                   onTab={useOnTab ? handleTab : undefined}
                   inputRef={api => { inputApiRef.current = api; }}
@@ -1124,6 +1132,21 @@ export function DemoApp() {
               />
               <OptionToggle label="Tab stops at the end of the text" checked={valueNavEnd} onChange={setValueNavEnd} theme={theme} />
               <OptionToggle label="Select all on tab focus" checked={selectAllOnTabFocus} onChange={setSelectAllOnTabFocus} theme={theme} />
+            </OptionGroup>
+
+            <OptionGroup label="Simple mode" theme={theme}>
+              <OptionToggle label="Simple mode (boxes)" checked={simpleMode} onChange={setSimpleMode} theme={theme} />
+              <OptionSelect
+                label="Tab on free text"
+                value={tabOnText}
+                options={[
+                  { value: 'box' as const, label: 'Makes it a box' },
+                  { value: 'field' as const, label: 'Makes it a field' },
+                ]}
+                onChange={setTabOnText}
+                theme={theme}
+              />
+              <OptionToggle label="Rewrite on mode switch (active ⇄ inactive)" checked={rewriteOnSwitch} onChange={setRewriteOnSwitch} theme={theme} />
             </OptionGroup>
 
             <OptionGroup label="Hints" theme={theme}>

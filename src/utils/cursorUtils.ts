@@ -127,6 +127,14 @@ export function findNodeAtOffset(
   parent: Node,
   targetOffset: number
 ): { node: Node; offset: number } | null {
+  // Simple mode: the start of a box's value region is inside that region, not
+  // at the end of the label or hidden paren before it, nor before the ×
+  const region = (parent as Element).querySelector?.(`[data-value-start="${targetOffset}"]`);
+  if (region) {
+    const first = document.createTreeWalker(region, NodeFilter.SHOW_TEXT).nextNode();
+    return first ? { node: first, offset: 0 } : { node: region, offset: 0 };
+  }
+
   let currentOffset = 0;
 
   function walk(node: Node): { node: Node; offset: number } | null {

@@ -7,6 +7,7 @@ import { mergeColors } from '../styles/inlineStyles';
 import { buildRegexHTML } from '../highlighting/regexHighlight';
 import { buildRangeHTML } from '../highlighting/rangeHighlight';
 import { findMatchingParen, ParenMatch } from '../highlighting/parenMatch';
+import { BOX_PAREN_CLASS, BoxRender, boxesByToken, framePart, wrapBoxes } from '../boxes/boxHtml';
 
 const TOKEN_CLASS_MAP: Record<TokenType, string> = {
   [TokenType.FIELD_NAME]: 'field-name',
@@ -72,6 +73,8 @@ export interface HighlightOptions {
    */
   activeClause?: { start: number; end: number } | null;
   activeClauseClassName?: string;
+  /** Simple mode: the query's boxes, each wrapped with its × and frame. */
+  boxes?: BoxRender;
 }
 
 export function buildHighlightedHTML(tokens: Token[], colorConfig?: ColorConfig, options?: HighlightOptions): string {
@@ -147,7 +150,12 @@ export function buildHighlightedHTML(tokens: Token[], colorConfig?: ColorConfig,
   const active = options?.activeClause ?? null;
   const activeClass = active ? `${ACTIVE_CLAUSE_CLASS}${options?.activeClauseClassName ? ' ' + options.activeClauseClassName : ''}` : '';
 
-  let html = tokens.map((token, tokenIndex) => {
+  const boxes = options?.boxes;
+  const owner = boxes ? boxesByToken(tokens, boxes.list) : undefined;
+
+  const parts = tokens.map((token, tokenIndex) => {
+    const box = owner?.[tokenIndex];
+    const frame = framePart(box, token);
     const inActive = !!active && token.start >= active.start && token.end <= active.end;
     const colorKey = TOKEN_COLOR_MAP[token.type] || 'text';
     let color = colors[colorKey] || colors.text;
@@ -189,11 +197,15 @@ export function buildHighlightedHTML(tokens: Token[], colorConfig?: ColorConfig,
     if (token.type === TokenType.FIELD_NAME) {
       fontWeight = '500';
     }
+    // A box's label and prefix take their look from the label wrapper
+    if (frame === 'label') color = fontWeight = 'inherit';
 
     // Matched paren highlighting
     let extraStyle = '';
     let matchedParen = false;
-    if (parenMatch && (token.type === TokenType.LPAREN || token.type === TokenType.RPAREN)) {
+    if (frame === 'paren') {
+      extraStyle = boxes!.css.paren;
+    } else if (parenMatch && (token.type === TokenType.LPAREN || token.type === TokenType.RPAREN)) {
       if (token.start === parenMatch.openStart || token.start === parenMatch.closeStart) {
         matchedParen = true;
         fontWeight = '700';
@@ -201,9 +213,10 @@ export function buildHighlightedHTML(tokens: Token[], colorConfig?: ColorConfig,
       }
     }
 
-    const tokenClass = `ei-token ei-token--${TOKEN_CLASS_MAP[token.type]}${options?.tokenClassName ? ' ' + options.tokenClassName : ''}${matchedParen ? ' ' + MATCHED_PAREN_CLASS : ''}${inActive ? ' ' + activeClass : ''}`;
-    return `<span class="${tokenClass}" style="color:${color};font-weight:${fontWeight};${extraStyle}" data-token-start="${token.start}" data-token-end="${token.end}">${escapedValue}</span>`;
-  }).join('');
+    const tokenClass = `ei-token ei-token--${TOKEN_CLASS_MAP[token.type]}${options?.tokenClassName ? ' ' + options.tokenClassName : ''}${matchedParen ? ' ' + MATCHED_PAREN_CLASS : ''}${frame === 'paren' ? ' ' + BOX_PAREN_CLASS : ''}${inActive ? ' ' + activeClass : ''}`;
+    return `<span class="${tokenClass}" style="color:${color};font-weight:${fontWeight};${extraStyle}" data-token-start="${token.start}" data-token-end="${token.end}"${frame === 'paren' ? ' contenteditable="false"' : ''}>${escapedValue}</span>`;
+  });
+  let html = boxes ? wrapBoxes(tokens, parts, owner!, boxes) : parts.join('');
 
   // A trailing <br> in contentEditable doesn't create a visible empty line —
   // the browser treats it as a "line terminator" only. Append a sentinel <br>

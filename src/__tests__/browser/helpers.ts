@@ -20,6 +20,13 @@ export async function waitFor(fn: () => boolean | Promise<boolean>, timeout = 30
 
 export const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
+/**
+ * Resolves after the next animation frame and the tasks queued before it: what a
+ * key or a selection change set off has run. For a wait that is for something to
+ * have happened; a test that nothing happens needs a `pause` of its own length.
+ */
+export const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => setTimeout(r, 0)));
+
 export const q = (sel: string) => document.querySelector(sel) as HTMLElement | null;
 
 export const qa = (sel: string) => Array.from(document.querySelectorAll(sel)) as HTMLElement[];
